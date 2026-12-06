@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Optional release signing: provide keystore.properties (git-ignored) to build a signed release APK.
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) { keystoreProps.load(new FileInputStream(keystorePropsFile)) }
+
+android {
+    namespace 'com.ccd.adcloser'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.ccd.adcloser"
+        minSdk 24
+        targetSdk 34
+        versionCode 8
+        versionName "1.7"
+    }
+
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            release {
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // debuggable, signed with the debug key → installs over adb without extra setup
+        }
+        release {
+            minifyEnabled false
+            if (keystorePropsFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
