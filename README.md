@@ -20,6 +20,12 @@
 
 <sub>English UI (the app switches to Korean automatically on Korean devices). The device model in the diagnostics preview is blurred in this screenshot only.</sub>
 
+### See it in action
+
+<img src="assets/adclose_demo.gif" width="240" alt="AdCloser auto-closing a real ad" />
+
+<sub>A real full-screen ad caught in a reward app, auto-closed by the accessibility service. The ad itself is blurred for privacy — **only the close (✕) button it taps is left visible.**</sub>
+
 ## What it does
 
 - **Auto-taps close buttons** — recognizes and presses real close buttons labeled `close / skip / dismiss / 닫기 / 건너뛰기 / don't show again`, and similar.
