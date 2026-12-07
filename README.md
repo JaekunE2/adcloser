@@ -40,32 +40,25 @@ The service **only reads the on-screen UI** to find and press close buttons. It:
 
 It does not log keystrokes or store input. Its only labeled logs use the logcat tag **`ADCLOSER`**, so you can inspect behavior with `adb logcat -s ADCLOSER`.
 
-## Install
+## Install & setup
 
-1. On your phone, open [**Releases**](../../releases) and download the latest `adcloser-vX.Y.apk`.
-2. Tap the APK to install. Android will ask you to **allow installing unknown apps** for your browser/file manager — allow it.
-3. **Google Play Protect may warn or block the install** (see [why](#why-play-protect-warns) below). To proceed, either:
-   - tap **More details → Install anyway**, or
-   - temporarily turn Play Protect off: **Play Store → your profile → Play Protect → ⚙ → "Scan apps with Play Protect" OFF** (turn it back on afterward), or
-   - install over USB with adb — which skips the Play Protect install prompt entirely:
-     ```
-     adb install -r -g adcloser-vX.Y.apk
-     ```
+The real end-to-end order most people need (confirmed on a current Samsung device):
 
-### Why Play Protect warns
+1. **Pause Google Play Protect first**, so the install isn't blocked: **Play Store → your profile → Play Protect → ⚙ → "Scan apps with Play Protect" → OFF.** ([why](#why-play-protect-and-restricted-settings-get-in-the-way))
+2. On your phone, open [**Releases**](../../releases) and download the latest `adcloser-vX.Y.apk`.
+3. Tap the APK and install it. Allow **"install unknown apps"** for your browser/file manager if asked. (If Play Protect still warns, tap **More details → Install anyway**.)
+4. Open the app and tap **"Open accessibility settings (turn the service on)"** — it jumps straight to the right page.
+5. If the toggle is **greyed out as a "Restricted setting"** (Android 13+): go to **Settings → Apps → Ad Auto-Close → ⋮ (top-right) → "Allow restricted settings,"** then come back.
+6. Turn **Ad Auto-Close** on. The home screen shows **● Accessibility service: ON** when it's working.
+7. Re-enable Play Protect if you turned it off.
 
-Play Protect flags *any* sideloaded app that requests the **accessibility service and controls the screen** as "potentially harmful," because that capability is the same one real malware abuses. For this app it is a **false positive**: the code is open-source in this repo, it only closes ads on-device, and it sends nothing except a report you explicitly tap to send. You can read every line here before installing.
+> Prefer adb? `adb install -r -g adcloser-vX.Y.apk` skips the Play Protect install prompt. You still do steps 4–6 on the phone by hand — accessibility can't be enabled over adb on Android 13+ (see below).
 
-## Setup (enable the accessibility service)
+### Why Play Protect and "Restricted settings" get in the way
 
-1. Open the app and tap **"Open accessibility settings (turn the service on)"** — the app takes you straight to the right settings page.
-2. Turn **Ad Auto-Close** on.
-3. On **Android 13+** the toggle may appear greyed out as a **"Restricted setting."** This is Android's protection against sideloaded accessibility apps. To allow it:
-   - go to **Settings → Apps → Ad Auto-Close → ⋮ (top-right) → "Allow restricted settings,"** then
-   - return to Accessibility and turn the service on.
-4. Done — ads are now closed automatically in the background. The home screen shows **● Accessibility service: ON** when it's working.
+Both are Android's defenses against the exact capability this app needs: a **sideloaded app that drives the screen through the accessibility service** looks identical to how real malware behaves. So Play Protect warns on install, and Android locks the accessibility toggle behind **"Allow restricted settings."** For this app it is a **false positive** — the code is open-source here, it only closes ads on-device, and it sends nothing except a report you tap to send. (This is also why accessibility cannot be force-enabled via adb and must be turned on once by hand.)
 
-> Why accessibility is required: to find an ad's close/X button the app must read the on-screen UI and tap that button. There is no other Android API that can do this across other apps.
+> Why accessibility at all: to find an ad's close/X button the app has to read the on-screen UI and tap it. No other Android API can do that across other apps.
 
 ## Toggles
 
