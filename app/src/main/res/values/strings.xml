@@ -90,4 +90,13 @@
     <string name="state_paused_sub">Tap to resume protection</string>
     <string name="state_off">Tap to turn on</string>
     <string name="state_off_sub">Enable the accessibility service</string>
+
+    <!-- Excluded apps -->
+    <string name="exclude_title">Excluded apps</string>
+    <string name="exclude_hint">The service does nothing in these apps. Use this if a non-ad button in some app keeps getting tapped.</string>
+    <string name="exclude_recent">Recently acted on — tap to exclude</string>
+    <string name="exclude_none">(no excluded apps)</string>
+    <string name="exclude_acted_none">(nothing acted on yet)</string>
+    <string name="exclude_add">Exclude</string>
+    <string name="exclude_remove">Remove</string>
 </resources>

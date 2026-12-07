@@ -1,6 +1,10 @@
 package com.ccd.adcloser;
 
+import android.animation.AnimatorSet;
 import android.animation.ArgbEvaluator;
+import android.animation.ObjectAnimator;
+import android.animation.StateListAnimator;
+import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
@@ -8,17 +12,25 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -58,6 +70,7 @@ public class MainActivity extends Activity {
     private TextView heroSub;
     private TextView countView;
     private TextView logView;
+    private LinearLayout excludeBody;
 
     // effect state
     private GradientDrawable face;
@@ -68,18 +81,18 @@ public class MainActivity extends Activity {
     private float breathAlpha = 0.30f;
     private int shownState = -1;
 
-    /** Big shield button with a spring press (scale down on press, overshoot back). */
+    // GPT-designed micro-interactions
+    private View pulseRing;
+    private AnimatorSet pulse;
+    private ValueAnimator counter;
+    private int displayedCount = -1;
+    private int targetCount = -1;
+    private Switch enabledSwitch;
+    private boolean syncing = false;   // guard: syncing the ENABLED switch from the hero toggle
+
+    /** Big shield button; the spring press is driven by a StateListAnimator (see installPress). */
     private static class ShieldButton extends FrameLayout {
         ShieldButton(Context c) { super(c); setClickable(true); setFocusable(true); }
-        @Override protected void drawableStateChanged() {
-            super.drawableStateChanged();
-            boolean down = isPressed() && isEnabled();
-            animate().cancel();
-            animate().scaleX(down ? 0.97f : 1f).scaleY(down ? 0.97f : 1f)
-                    .setDuration(down ? 90 : 240)
-                    .setInterpolator(down ? new DecelerateInterpolator() : new OvershootInterpolator(0.65f))
-                    .start();
-        }
     }
 
     @Override
@@ -152,7 +165,33 @@ public class MainActivity extends Activity {
         heroIcon.setPadding(dp(30), dp(30), dp(30), dp(30));
         heroIcon.setLayoutParams(ilp);
         heroBtn.addView(heroIcon);
-        heroBtn.setOnClickListener(v -> onHeroTap());
+
+        // success pulse ring (separate from the breathing ring), behind the face
+        pulseRing = new View(this);
+        GradientDrawable pd = new GradientDrawable();
+        pd.setShape(GradientDrawable.OVAL);
+        pd.setColor(Color.TRANSPARENT);
+        pd.setStroke(dp(2), RING_CYAN);
+        pulseRing.setBackground(pd);
+        pulseRing.setAlpha(0f);
+        pulseRing.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        heroBtn.addView(pulseRing, 0, new FrameLayout.LayoutParams(dp(164), dp(164), Gravity.CENTER));
+
+        // circular ripple over the shield face, spring press, soft shadow
+        Drawable faceMask = new InsetDrawable(shape(Color.WHITE, 0, true), dp(22));
+        heroBtn.setForeground(ripple(null, faceMask, 0x38FFFFFF));
+        heroBtn.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline out) {
+                int inset = dp(22);
+                out.setOval(inset, inset, v.getWidth() - inset, v.getHeight() - inset);
+            }
+        });
+        heroBtn.setElevation(dp(2));
+        installPress(heroBtn, 0.97f, 4f);
+        heroBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            onHeroTap();
+        });
         hero.addView(heroBtn);
 
         heroState = new TextView(this);
@@ -194,6 +233,19 @@ public class MainActivity extends Activity {
         switchRow(setCard, getString(R.string.sw_visit), Prefs.VISIT, true, false);
         divider(setCard);
         switchRow(setCard, getString(R.string.sw_aggressive), Prefs.AGGRESSIVE, false, false);
+
+        // ── Excluded-apps card (fixes "taps a non-ad button in app X") ──
+        LinearLayout exCard = card(root);
+        label(exCard, getString(R.string.exclude_title));
+        TextView exHint = new TextView(this);
+        exHint.setText(getString(R.string.exclude_hint));
+        exHint.setTextSize(12);
+        exHint.setTextColor(C_SUB);
+        exHint.setPadding(0, 0, 0, dp(8));
+        exCard.addView(exHint);
+        excludeBody = new LinearLayout(this);
+        excludeBody.setOrientation(LinearLayout.VERTICAL);
+        exCard.addView(excludeBody);
 
         // ── Report button ───────────────────────────────────────
         TextView report = accentButton(getString(R.string.report_button));
@@ -247,6 +299,9 @@ public class MainActivity extends Activity {
         breath.addUpdateListener(a -> { breathAlpha = (float) a.getAnimatedValue(); updateRing(); });
 
         setContentView(outer);
+
+        // one-time staggered entrance (not on rotation/restore or on refresh)
+        if (b == null) enterCards(hero, statCard, setCard, exCard, report, logCard);
     }
 
     private void onHeroTap() {
@@ -270,6 +325,11 @@ public class MainActivity extends Activity {
         super.onPause();
         if (breath != null) breath.cancel();
         if (transition != null) transition.cancel();
+        if (pulse != null) pulse.cancel();
+        if (counter != null) {
+            counter.cancel();
+            if (targetCount >= 0) { displayedCount = targetCount; countView.setText(String.valueOf(targetCount)); }
+        }
     }
 
     private void refresh() {
@@ -277,9 +337,133 @@ public class MainActivity extends Activity {
         boolean on = prefs.getBoolean(Prefs.ENABLED, true);
         int state = !granted ? ST_OFF : (on ? ST_PROTECTED : ST_PAUSED);
         showState(state);
-        countView.setText(String.valueOf(prefs.getInt(Prefs.COUNT, 0)));
+        if (enabledSwitch != null && enabledSwitch.isChecked() != on) {
+            syncing = true; enabledSwitch.setChecked(on); syncing = false;
+        }
+        showCount(prefs.getInt(Prefs.COUNT, 0));
         String log = prefs.getString(Prefs.LOG, "");
         logView.setText(TextUtils.isEmpty(log) ? getString(R.string.log_empty) : log);
+        buildExcludeCard();
+    }
+
+    // ── Excluded apps ───────────────────────────────────────────
+
+    private java.util.List<String> getList(String key) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        String s = prefs.getString(key, "");
+        if (!TextUtils.isEmpty(s)) for (String p : s.split("\n")) {
+            String t = p.trim();
+            if (!t.isEmpty() && !out.contains(t)) out.add(t);
+        }
+        return out;
+    }
+
+    private void setExcluded(java.util.List<String> list) {
+        prefs.edit().putString(Prefs.EXCLUDE, TextUtils.join("\n", list)).apply();
+    }
+
+    /** A readable label for a package: the app's display name if installed, else the package name. */
+    private String appLabel(String pkg) {
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (Exception e) { return pkg; }
+    }
+
+    private void buildExcludeCard() {
+        if (excludeBody == null) return;
+        excludeBody.removeAllViews();
+        java.util.List<String> excluded = getList(Prefs.EXCLUDE);
+        java.util.List<String> acted = getList(Prefs.ACTED);
+
+        // Currently excluded apps (with a "해제/Remove" action).
+        if (excluded.isEmpty()) {
+            TextView none = new TextView(this);
+            none.setText(getString(R.string.exclude_none));
+            none.setTextSize(13);
+            none.setTextColor(C_SUB);
+            none.setPadding(0, dp(2), 0, dp(6));
+            excludeBody.addView(none);
+        } else {
+            for (final String pkg : excluded) {
+                excludeBody.addView(appRow(pkg, getString(R.string.exclude_remove), false, v -> {
+                    java.util.List<String> cur = getList(Prefs.EXCLUDE);
+                    cur.remove(pkg);
+                    setExcluded(cur);
+                    refresh();
+                }));
+            }
+        }
+
+        divider(excludeBody);
+
+        // Recently-acted apps the user can exclude in one tap (excludes the already-excluded ones).
+        TextView head = new TextView(this);
+        head.setText(getString(R.string.exclude_recent));
+        head.setTextSize(12);
+        head.setTextColor(C_SUB);
+        head.setPadding(0, dp(8), 0, dp(4));
+        excludeBody.addView(head);
+
+        boolean any = false;
+        for (final String pkg : acted) {
+            if (excluded.contains(pkg)) continue;
+            any = true;
+            excludeBody.addView(appRow(pkg, getString(R.string.exclude_add), true, v -> {
+                java.util.List<String> cur = getList(Prefs.EXCLUDE);
+                if (!cur.contains(pkg)) cur.add(pkg);
+                setExcluded(cur);
+                refresh();
+            }));
+        }
+        if (!any) {
+            TextView none = new TextView(this);
+            none.setText(getString(R.string.exclude_acted_none));
+            none.setTextSize(13);
+            none.setTextColor(C_SUB);
+            none.setPadding(0, dp(2), 0, dp(2));
+            excludeBody.addView(none);
+        }
+    }
+
+    /** One row: app name + package, with an accent/plain action button on the right. */
+    private LinearLayout appRow(String pkg, String action, boolean accent, View.OnClickListener onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(8), 0, dp(8));
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView name = new TextView(this);
+        name.setText(appLabel(pkg));
+        name.setTextSize(14);
+        name.setTextColor(C_TEXT);
+        texts.addView(name);
+        TextView sub = new TextView(this);
+        sub.setText(pkg);
+        sub.setTextSize(11);
+        sub.setTextColor(C_SUB);
+        texts.addView(sub);
+        row.addView(texts);
+
+        TextView btn = new TextView(this);
+        btn.setText(action);
+        btn.setTextSize(13);
+        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        btn.setGravity(Gravity.CENTER);
+        btn.setTextColor(accent ? C_BLUE2 : C_SUB);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(accent ? 0xFFEAF2FD : 0xFFF1F3F6);
+        bg.setCornerRadius(dp(10));
+        bg.setStroke(dp(1), accent ? 0xFFBBD6F5 : C_LINE);
+        btn.setBackground(bg);
+        btn.setPadding(dp(16), dp(8), dp(16), dp(8));
+        btn.setClickable(true);
+        btn.setOnClickListener(onClick);
+        row.addView(btn);
+        return row;
     }
 
     private void updateRing() { if (ring != null) ring.setAlpha(ringStrength * breathAlpha); }
@@ -289,12 +473,21 @@ public class MainActivity extends Activity {
                 : state == ST_PAUSED ? R.string.state_paused : R.string.state_off));
         heroSub.setText(getString(state == ST_PROTECTED ? R.string.state_protected_sub
                 : state == ST_PAUSED ? R.string.state_paused_sub : R.string.state_off_sub));
-        if (state == shownState) return;
-        shownState = state;
 
         boolean active = state == ST_PROTECTED;
+        // breath start/stop runs BEFORE the same-state early return, so onResume re-arms the breath
+        // after onPause cancelled it (otherwise returning to a still-protected screen stays static).
         if (active) { if (!breath.isStarted()) breath.start(); }
         else breath.cancel();
+
+        if (state == shownState) return;
+        int previous = shownState;
+        shownState = state;
+
+        // success pulse only on a real transition into Protected (not the very first layout)
+        if (pulse != null) pulse.cancel();
+        if (pulseRing != null) pulseRing.setAlpha(0f);
+        if (active && previous != -1) playSuccessPulse();
 
         final int targetColor = active ? FACE_PROTECTED : state == ST_PAUSED ? FACE_PAUSED : FACE_OFF;
         final float targetIcon = active ? 1f : state == ST_PAUSED ? 0.82f : 0.62f;
@@ -363,20 +556,39 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(10), 0, dp(10));
+        row.setPadding(dp(8), dp(10), dp(8), dp(10));
+        row.setMinimumHeight(dp(56));
         TextView t = new TextView(this);
         t.setText(text.trim());
         t.setTextSize(15);
         t.setTextColor(C_TEXT);
         t.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(t);
-        Switch sw = new Switch(this);
+        final Switch sw = new Switch(this);
         sw.setChecked(prefs.getBoolean(key, def));
+        sw.setContentDescription(text.trim());
+        row.addView(sw);
+
+        // whole-row ripple + a soft colour flash when toggled (GPT-designed)
+        final GradientDrawable rowFill = shape(Color.WHITE, dp(10), false);
+        row.setBackground(ripple(rowFill, shape(Color.WHITE, dp(10), false), 0x183B82F6));
+        row.setClickable(true);
+        row.setOnClickListener(v -> sw.toggle());
+
+        final ValueAnimator[] flash = { null };
+        final int[] current = { Color.WHITE };
         sw.setOnCheckedChangeListener((bv, c) -> {
+            if (syncing) return;   // programmatic sync from the hero toggle — don't re-save or flash
             prefs.edit().putBoolean(key, c).apply();
             if (refreshOnChange) refresh();
+            if (flash[0] != null) flash[0].cancel();
+            int tint = c ? 0xFFE7F2FF : 0xFFF0F2F5;
+            flash[0] = ValueAnimator.ofObject(new ArgbEvaluator(), current[0], tint, Color.WHITE);
+            flash[0].setDuration(260);
+            flash[0].addUpdateListener(a -> { current[0] = (int) a.getAnimatedValue(); rowFill.setColor(current[0]); });
+            flash[0].start();
         });
-        row.addView(sw);
+        if (Prefs.ENABLED.equals(key)) enabledSwitch = sw;
         parent.addView(row);
     }
 
@@ -387,16 +599,20 @@ public class MainActivity extends Activity {
         bt.setTypeface(Typeface.DEFAULT_BOLD);
         bt.setGravity(Gravity.CENTER);
         bt.setTextColor(C_BLUE2);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFEAF2FD);
-        bg.setCornerRadius(dp(14));
-        bg.setStroke(dp(1), 0xFFBBD6F5);
-        bt.setBackground(bg);
+        GradientDrawable normal = shape(0xFFEAF2FD, dp(14), false);
+        normal.setStroke(dp(1), 0xFFBBD6F5);
+        GradientDrawable pressed = shape(0xFFDCEAFF, dp(14), false);
+        pressed.setStroke(dp(1), 0xFFA8C9F1);
+        StateListDrawable tones = new StateListDrawable();
+        tones.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        tones.addState(new int[]{}, normal);
+        bt.setBackground(ripple(tones, shape(Color.WHITE, dp(14), false), 0x203B82F6));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
         lp.bottomMargin = dp(12);
         bt.setLayoutParams(lp);
         bt.setClickable(true);
+        installPress(bt, 0.985f, 0f);
         return bt;
     }
 
@@ -410,4 +626,94 @@ public class MainActivity extends Activity {
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    // ── effect helpers (GPT-designed) ───────────────────────────
+
+    private GradientDrawable shape(int color, float radius, boolean oval) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        if (oval) d.setShape(GradientDrawable.OVAL);
+        else d.setCornerRadius(radius);
+        return d;
+    }
+
+    private RippleDrawable ripple(Drawable content, Drawable mask, int color) {
+        return new RippleDrawable(ColorStateList.valueOf(color), content, mask);
+    }
+
+    private AnimatorSet pressFrame(View v, float scale, float z, long ms, TimeInterpolator curve) {
+        AnimatorSet a = new AnimatorSet();
+        a.playTogether(
+                ObjectAnimator.ofFloat(v, View.SCALE_X, scale),
+                ObjectAnimator.ofFloat(v, View.SCALE_Y, scale),
+                ObjectAnimator.ofFloat(v, View.TRANSLATION_Z, dp(1) * z));
+        a.setDuration(ms);
+        a.setInterpolator(curve);
+        return a;
+    }
+
+    /** Spring press via a StateListAnimator: scale down on press, overshoot back; survives cancel/scroll. */
+    private void installPress(View v, float downScale, float restingZ) {
+        StateListAnimator states = new StateListAnimator();
+        states.addState(new int[]{android.R.attr.state_enabled, android.R.attr.state_pressed},
+                pressFrame(v, downScale, 0, 85, new DecelerateInterpolator()));
+        states.addState(new int[]{android.R.attr.state_enabled},
+                pressFrame(v, 1f, restingZ, 240, new OvershootInterpolator(0.65f)));
+        states.addState(new int[]{}, pressFrame(v, 1f, 0, 0, new LinearInterpolator()));
+        v.setStateListAnimator(states);
+        v.setClickable(true);
+        v.setFocusable(true);
+    }
+
+    private void playSuccessPulse() {
+        if (pulseRing == null) return;
+        if (pulse != null) pulse.cancel();
+        pulse = new AnimatorSet();
+        pulse.playTogether(
+                ObjectAnimator.ofFloat(pulseRing, View.SCALE_X, .82f, 1.06f, 1f),
+                ObjectAnimator.ofFloat(pulseRing, View.SCALE_Y, .82f, 1.06f, 1f),
+                ObjectAnimator.ofFloat(pulseRing, View.ALPHA, 0f, .9f, .45f, 0f));
+        pulse.setDuration(420);
+        pulse.setInterpolator(new AccelerateDecelerateInterpolator());
+        pulse.start();
+    }
+
+    private void enterCards(View... cards) {
+        boolean animate = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
+        for (int i = 0; i < cards.length; i++) {
+            View card = cards[i];
+            if (card == null) continue;
+            if (!animate) { card.setAlpha(1f); card.setTranslationY(0f); continue; }
+            card.setAlpha(0f);
+            card.setTranslationY(dp(12));
+            card.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(i * 45L)
+                    .setDuration(280)
+                    .setInterpolator(new DecelerateInterpolator(1.8f))
+                    .start();
+        }
+    }
+
+    /** Count up from the currently shown value; instant on first show, reset, or a decrease. */
+    private void showCount(int next) {
+        if (next == targetCount) return;
+        targetCount = next;
+        if (counter != null) counter.cancel();
+        boolean animate = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
+        if (displayedCount < 0 || next <= displayedCount || !animate) {
+            displayedCount = next;
+            countView.setText(String.valueOf(next));
+            return;
+        }
+        counter = ValueAnimator.ofInt(displayedCount, next);
+        counter.setDuration(320);
+        counter.setInterpolator(new DecelerateInterpolator());
+        counter.addUpdateListener(a -> {
+            int value = (int) a.getAnimatedValue();
+            if (value == displayedCount) return;
+            displayedCount = value;
+            countView.setText(String.valueOf(value));
+        });
+        counter.start();
+    }
 }

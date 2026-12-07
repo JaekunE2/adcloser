@@ -10,5 +10,7 @@ public final class Prefs {
     public static final String COUNT = "count";           // total closes
     public static final String REPORT_EMAIL = "report_email"; // report destination, set locally by the user (never shipped)
     public static final String LAST_AD = "last_ad";        // compact context of the most recent ad surface, for diagnostics
+    public static final String EXCLUDE = "exclude";        // user-excluded packages (newline-separated); never acted on
+    public static final String ACTED = "acted";            // recently-acted packages (newline, newest-first), for the exclude UI
     private Prefs() { }
 }

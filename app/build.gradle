@@ -15,8 +15,8 @@ android {
         applicationId "com.ccd.adcloser"
         minSdk 24
         targetSdk 34
-        versionCode 35
-        versionName "4.3"
+        versionCode 36
+        versionName "4.4"
     }
 
     signingConfigs {

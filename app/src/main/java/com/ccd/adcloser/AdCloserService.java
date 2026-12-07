@@ -58,7 +58,9 @@ public class AdCloserService extends AccessibilityService {
             "get it", "install now", "리뷰", "평점", "확인", "ok", "allow", "허용", "동의", "보상"
     };
     private static final String[] IGNORE_PKG = {
-            "com.android.systemui", "com.ccd.adcloser", "com.samsung.android.app.smartcapture" };
+            "com.android.systemui", "com.ccd.adcloser", "com.samsung.android.app.smartcapture",
+            // Our own control/companion apps are WebView-based but are NOT ads — never act in them.
+            "dev.homelink", "com.ccd.pickle", "com.ccd.homelink" };
     // Packages that host reward/offerwall ads — nudging is only allowed on these or inside a WebView ad.
     private static final String[] AD_HOST = {
             "reward", "pincrux", "bokyem", "cashcharge", "offerwall", "adison", "buzzvil", "tnkfactory",
@@ -234,6 +236,7 @@ public class AdCloserService extends AccessibilityService {
             pkg = rp == null ? "" : rp.toString();
         }
         for (String ig : IGNORE_PKG) if (pkg.equals(ig)) return;
+        if (isUserExcluded(pkg)) return;   // user added this app to the exclude list → do nothing here
 
         long tnow = SystemClock.uptimeMillis();
         if (!pkg.equals(lastPkg)) {
@@ -543,8 +546,11 @@ public class AdCloserService extends AccessibilityService {
 
         // Only nudge when the ad explicitly instructs a swipe/tap (playable), AND we're on a real ad surface.
         // fAdCta alone (a store CTA, present on ordinary video ads too) must NOT trigger a nudge/tap.
+        // A bare WebView (fWeb) is NOT enough: ordinary WebView apps (e.g. our homelink hub) carry "드래그/
+        // swipe" text in their own UI and were being dragged. Require a known reward host OR a fullscreen-ad
+        // activity before ever performing a gesture, so a plain WebView app is never nudged.
         boolean hint = fSwipe || fTap;
-        boolean adSurface = fWeb || isAdHost(pkg);
+        boolean adSurface = isAdHost(pkg) || isAdActivity(lastWinClass);
         if (!hint || !adSurface) { nudgeCount = 0; return; }   // not an interactive playable → never nudge
 
         long now = SystemClock.uptimeMillis();
@@ -579,6 +585,36 @@ public class AdCloserService extends AccessibilityService {
         String p = pkg.toLowerCase(Locale.ROOT);
         for (String h : AD_HOST) if (p.contains(h)) return true;
         return false;
+    }
+
+    /** True if the user put this package on the exclude list (exact package, one per line). */
+    private boolean isUserExcluded(String pkg) {
+        if (prefs == null || pkg == null || pkg.isEmpty()) return false;
+        String ex = prefs.getString(Prefs.EXCLUDE, "");
+        if (ex.isEmpty()) return false;
+        for (String line : ex.split("\n")) {
+            String e = line.trim();
+            if (!e.isEmpty() && pkg.equals(e)) return true;
+        }
+        return false;
+    }
+
+    /** Record a package we just acted on, so the settings screen can offer a one-tap exclude for it. */
+    private void rememberActed(String pkg) {
+        if (prefs == null || pkg == null || pkg.isEmpty()) return;
+        try {
+            String cur = prefs.getString(Prefs.ACTED, "");
+            ArrayDeque<String> lines = new ArrayDeque<>();
+            lines.add(pkg);
+            if (!cur.isEmpty()) for (String s : cur.split("\n")) {
+                String t = s.trim();
+                if (!t.isEmpty() && !t.equals(pkg)) lines.add(t);   // distinct, newest-first
+            }
+            while (lines.size() > 12) lines.removeLast();
+            StringBuilder sb = new StringBuilder();
+            for (String s : lines) { if (sb.length() > 0) sb.append('\n'); sb.append(s); }
+            prefs.edit().putString(Prefs.ACTED, sb.toString()).apply();
+        } catch (Exception ignored) { }
     }
 
     /** True when the foreground activity is a fullscreen ad/interstitial — i.e. an actual ad is on screen. */
@@ -661,6 +697,7 @@ public class AdCloserService extends AccessibilityService {
     /** closed=true counts toward "ads closed"; false (a nudge) is logged for visibility only. */
     private void log(String pkg, String why, boolean closed) {
         try {
+            rememberActed(pkg);
             String line = tf.format(new Date()) + "  " + shortPkg(pkg) + "  · " + why;
             String cur = prefs.getString(Prefs.LOG, "");
             ArrayDeque<String> lines = new ArrayDeque<>();

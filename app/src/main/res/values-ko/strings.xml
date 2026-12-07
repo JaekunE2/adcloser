@@ -90,4 +90,13 @@
     <string name="state_paused_sub">탭하여 보호 재개</string>
     <string name="state_off">탭하여 켜기</string>
     <string name="state_off_sub">접근성 서비스를 켜주세요</string>
+
+    <!-- 제외한 앱 -->
+    <string name="exclude_title">제외한 앱</string>
+    <string name="exclude_hint">이 앱에서는 자동 닫기가 동작하지 않아요. 광고가 아닌 버튼이 자꾸 눌리는 앱이 있으면 제외하세요.</string>
+    <string name="exclude_recent">최근 동작한 앱 — 탭하면 제외</string>
+    <string name="exclude_none">(제외한 앱 없음)</string>
+    <string name="exclude_acted_none">(아직 동작한 앱이 없어요)</string>
+    <string name="exclude_add">제외</string>
+    <string name="exclude_remove">해제</string>
 </resources>
