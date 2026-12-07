@@ -16,6 +16,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ReportActivity"
+            android:exported="false"
+            android:label="광고 오동작 신고" />
+
         <service
             android:name=".AdCloserService"
             android:exported="false"

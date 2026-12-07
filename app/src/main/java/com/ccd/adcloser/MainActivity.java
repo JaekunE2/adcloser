@@ -73,6 +73,15 @@ public class MainActivity extends Activity {
                 prefs.edit().putBoolean(Prefs.PROGRESS, c).apply());
         root.addView(progress);
 
+        Switch visit = new Switch(this);
+        visit.setText("  멈춘 리워드 광고의 'Google Play 방문' 버튼 자동 탭 (설치 버튼은 안 누름)");
+        visit.setTextSize(16);
+        visit.setPadding(0, dp(6), 0, dp(6));
+        visit.setChecked(prefs.getBoolean(Prefs.VISIT, true));
+        visit.setOnCheckedChangeListener((bv, c) ->
+                prefs.edit().putBoolean(Prefs.VISIT, c).apply());
+        root.addView(visit);
+
         Switch aggressive = new Switch(this);
         aggressive.setText("  적극 모드: 글자 없는 코너 X 이미지도 탭 (오탭 가능성 ↑)");
         aggressive.setTextSize(16);
@@ -81,6 +90,18 @@ public class MainActivity extends Activity {
         aggressive.setOnCheckedChangeListener((bv, c) ->
                 prefs.edit().putBoolean(Prefs.AGGRESSIVE, c).apply());
         root.addView(aggressive);
+
+        Button report = new Button(this);
+        report.setText("⚠  광고 오동작 신고 (안 닫힘 · 오탭 등)");
+        report.setAllCaps(false);
+        report.setPadding(0, dp(10), 0, dp(10));
+        report.setOnClickListener(v ->
+                startActivity(new Intent(this, ReportActivity.class)));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(14);
+        report.setLayoutParams(rlp);
+        root.addView(report);
 
         countView = new TextView(this);
         countView.setPadding(0, dp(14), 0, dp(4));

@@ -11,6 +11,7 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
@@ -56,7 +57,12 @@ public class AdCloserService extends AccessibilityService {
             "learn more", "열기", "open", "실행", "play", "구독", "subscribe", "구매", "buy",
             "get it", "install now", "리뷰", "평점", "확인", "ok", "allow", "허용", "동의", "보상"
     };
-    private static final String[] IGNORE_PKG = { "com.android.systemui", "com.ccd.adcloser" };
+    private static final String[] IGNORE_PKG = {
+            "com.android.systemui", "com.ccd.adcloser", "com.samsung.android.app.smartcapture" };
+    // Packages that host reward/offerwall ads — nudging is only allowed on these or inside a WebView ad.
+    private static final String[] AD_HOST = {
+            "reward", "pincrux", "bokyem", "cashcharge", "offerwall", "adison", "buzzvil", "tnkfactory",
+            "ironsource", "applovin", "admob", "unityads", "vungle", "mbridge", "adcolony", "tapjoy", "pangle" };
 
     // ---- action-required (playable) ad detection ----
     // These make the ad a "do something first" screen: we nudge it so the real close/CTA appears.
@@ -65,6 +71,11 @@ public class AdCloserService extends AccessibilityService {
             "tap to", "tap here", "tap now", "클릭하여" };
     private static final String[] HINT_ADCTA = { "google play", "app store", "앱스토어", "지금 플레이", "지금 설치",
             "설치하고", "광고를 끝까지", "play 스토어", "플레이 스토어" };
+    // The "go visit the store" button (distinct from an install button). Tapped only when a reward ad is stuck.
+    private static final String[] VISIT_WORDS = { "google play", "app store", "앱스토어", "play 스토어",
+            "플레이 스토어", "스토어 방문", "스토어로", "방문하기", "방문하고" };
+    // If a label also says one of these, it's an install/download action, never a mere visit — don't tap.
+    private static final String[] INSTALL_WORDS = { "설치", "install", "다운로드", "download", "받기" };
 
     private static final int NONE = 0, WORD = 1, GLYPH = 2;
     // A real close/skip label is short. Longer text (a sentence that merely mentions "건너뛰기") is not a button.
@@ -72,6 +83,8 @@ public class AdCloserService extends AccessibilityService {
 
     // Keep re-scanning for this long after any screen change, to catch a late/returning close button.
     private static final long POLL_WINDOW_MS = 14000;
+    // While an ad is actually on screen, keep scanning much longer — playables show their skip/X late.
+    private static final long AD_ACTIVE_MS = 60000;
     private static final long POLL_MS = 1100;
 
     private SharedPreferences prefs;
@@ -84,6 +97,16 @@ public class AdCloserService extends AccessibilityService {
     private String lastNudgePkg = "";
     // flags gathered during a scan pass, used to decide whether the screen is an action-required ad
     private boolean fWeb, fAdCta, fSwipe, fTap;
+    private boolean hasVisit;           // a "visit the store" button was seen this pass
+    private Rect visitRect;             // its bounds (for the stuck-reward exception)
+    private boolean allowBareCorner;    // this pass is a known reward ad → an unlabeled corner X may be the close
+
+    // "stuck reward ad → tap the Google Play visit button" exception
+    private static final long VISIT_DELAY_MS = 12000;   // only after the ad has been stuck this long
+    private String adSessionPkg = "";
+    private long adSessionStart = 0L;
+    private int visitTaps = 0;
+    private long lastVisitAt = 0L;
 
     // auto-return from the Play Store when an ad dumped us there and it got stuck
     private static final String PLAY_PKG = "com.android.vending";
@@ -96,6 +119,13 @@ public class AdCloserService extends AccessibilityService {
     private static final long COALESCE_MS = 10000;
     private long lastClosedAt = 0L;
     private String lastClosedPkg = "";
+    private String lastWinClass = "";   // foreground activity/window class, for ad-surface gating
+    private long lastAdCtxAt = 0L;      // throttle for recordAdContext (diagnostics sink)
+    // A fullscreen ad activity (Moloco/AppLovin/Fyber-Inneractive/... interstitial). Used so the unlabeled
+    // corner-X close is tapped ONLY on a real ad surface, never on the host app's own screens.
+    private static final String[] AD_ACTIVITY = {
+            "fullscreen", "interstitial", "adactivity", "adrenderer", "applovin", "moloco",
+            "inneractive", "mbridge", "vungle", "adcolony", "mraid", "rewardedvideo", "rewarded" };
     private long playEnteredAt = 0L;    // when the Play Store came to the front
     private long lastBackAt = 0L;
     private int backAttempts = 0;
@@ -106,6 +136,11 @@ public class AdCloserService extends AccessibilityService {
     private Runnable poller;
     private volatile boolean polling = false;
     private volatile long pollUntil = 0L;
+    // Keeps the poller alive across brief windows where getRootInActiveWindow() returns null (common while a
+    // Moloco/AppLovin webview is being torn down/rebuilt). Refreshed every pass that confirms an ad surface,
+    // so a transient null root can't let pollUntil lapse and leave the ad sitting untouched.
+    private volatile long adActiveUntil = 0L;
+    private static final long AD_ACTIVE_HOLD_MS = 120000;
 
     @Override
     protected void onServiceConnected() {
@@ -114,8 +149,9 @@ public class AdCloserService extends AccessibilityService {
         handler = new Handler(Looper.getMainLooper());
         poller = new Runnable() {
             @Override public void run() {
+                long u = SystemClock.uptimeMillis();
                 if (prefs != null && prefs.getBoolean(Prefs.ENABLED, true)
-                        && SystemClock.uptimeMillis() < pollUntil) {
+                        && (u < pollUntil || u < adActiveUntil)) {
                     try { runDetection(null); } catch (Exception ignored) { }
                     handler.postDelayed(this, POLL_MS);
                 } else {
@@ -123,6 +159,9 @@ public class AdCloserService extends AccessibilityService {
                 }
             }
         };
+        // An ad may already be on screen when we (re)connect, with no new event coming. Scan right away.
+        pollUntil = SystemClock.uptimeMillis() + AD_ACTIVE_MS;
+        ensurePoller();
     }
 
     @Override
@@ -133,6 +172,13 @@ public class AdCloserService extends AccessibilityService {
         // Any screen change means an ad may be (dis)appearing soon — keep watching for a while.
         pollUntil = SystemClock.uptimeMillis() + POLL_WINDOW_MS;
         ensurePoller();
+
+        // Track the foreground window/activity class so we only trust unlabeled corner-X detection on an actual
+        // fullscreen ad surface — NOT on the reward host app's own screens (which also have corner buttons).
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            CharSequence c = event.getClassName();
+            if (c != null && c.length() > 0) lastWinClass = c.toString();
+        }
 
         long now = SystemClock.uptimeMillis();
         if (now - lastRun < 300) return;   // throttle the event-driven pass; the timer covers the gaps
@@ -147,11 +193,39 @@ public class AdCloserService extends AccessibilityService {
         if (!polling) { polling = true; handler.postDelayed(poller, POLL_MS); }
     }
 
+    /**
+     * The node tree to scan. getRootInActiveWindow() frequently returns null on pure timer passes while a
+     * Moloco/AppLovin ad webview is up (the ad window isn't the "active" focused window), which left ads
+     * sitting untouched between events. Fall back to the topmost application window via getWindows() so a
+     * timer pass can still see — and tap — the ad's Skip/X when no event is firing.
+     */
+    private AccessibilityNodeInfo getActiveRoot() {
+        AccessibilityNodeInfo r = getRootInActiveWindow();
+        if (r != null) return r;
+        try {
+            List<AccessibilityWindowInfo> ws = getWindows();
+            if (ws == null || ws.isEmpty()) return null;
+            AccessibilityWindowInfo topApp = null, topAny = null;
+            for (AccessibilityWindowInfo w : ws) {
+                if (w == null) continue;
+                if (topAny == null || w.getLayer() > topAny.getLayer()) topAny = w;
+                if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION
+                        && (topApp == null || w.getLayer() > topApp.getLayer())) topApp = w;
+            }
+            AccessibilityWindowInfo pick = topApp != null ? topApp : topAny;
+            if (pick != null) {
+                AccessibilityNodeInfo rr = pick.getRoot();
+                if (rr != null) return rr;
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
     /** One detection pass over the active window. pkgHint is the event package, or null for a timer pass. */
     private void runDetection(String pkgHint) {
         if (prefs == null || !prefs.getBoolean(Prefs.ENABLED, true)) return;
 
-        AccessibilityNodeInfo root = getRootInActiveWindow();
+        AccessibilityNodeInfo root = getActiveRoot();
         if (root == null) return;
 
         String pkg = pkgHint;
@@ -171,14 +245,38 @@ public class AdCloserService extends AccessibilityService {
 
         int sw = getScreenW(), sh = getScreenH();
         fWeb = fAdCta = fSwipe = fTap = false;
+        hasVisit = false; visitRect = null;
+        allowBareCorner = isAdHost(pkg);   // only trust an unlabeled corner X inside a known reward ad
         List<Candidate> found = new ArrayList<>();
         scan(root, found, 0, false, sw, sh);
-        if (fAdCta || fSwipe || fTap) adSeenAt = tnow;   // an ad is on top right now
+        // Keep scanning while an ad is (or may still be) on top. This must NOT depend only on the
+        // action-required flags (fAdCta/fSwipe/fTap): a Moloco/AppLovin fullscreen ad often shows just a
+        // "Skip"/X and none of those flags, so the window would expire and the app would sit idle with the
+        // Skip button visible (observed: 40-min gaps between skips). While a known reward-ad host is in front,
+        // or a close button is already on screen, re-arm the long window every pass so polling never stops.
+        if (fAdCta || fSwipe || fTap || isAdHost(pkg) || fWeb || !found.isEmpty()) {
+            adSeenAt = tnow;                              // an ad is on top right now
+            pollUntil = tnow + AD_ACTIVE_MS;             // keep scanning so a late / reloaded skip/X is caught
+            adActiveUntil = tnow + AD_ACTIVE_HOLD_MS;    // survive transient null-root passes during webview churn
+            ensurePoller();
+            if (tnow - lastAdCtxAt > 4000) {             // throttled: remember the current ad surface for a user report
+                lastAdCtxAt = tnow;
+                recordAdContext(pkg, found);
+            }
+        }
+        // Track how long the current reward-ad has been up (for the stuck-ad visit exception).
+        if (isAdHost(pkg)) {
+            if (!pkg.equals(adSessionPkg) || tnow - adSessionStart > 90000) {
+                adSessionPkg = pkg; adSessionStart = tnow; visitTaps = 0;
+            }
+        }
         Candidate best = pick(found);
         if (best == null) {
             // No close button yet. If this is an action-required ad stuck on a "do something" screen,
             // nudge it (safe centre gesture) so the real close/CTA appears, then our normal pass handles it.
             maybeNudge(pkg, sw, sh);
+            // Still stuck with only a "Google Play visit" button? Tap it (reward ads that need a store visit).
+            maybeVisit(pkg);
             return;
         }
         nudgeCount = 0;   // a close is on screen → stop nudging this ad
@@ -197,8 +295,10 @@ public class AdCloserService extends AccessibilityService {
             adSeenAt = now;
             // One ad may take a few taps to close. Count it — and signal Pickle — only once per ~10s episode.
             boolean sameEpisode = pkg.equals(lastClosedPkg) && (now - lastClosedAt) < COALESCE_MS;
-            lastClosedAt = now; lastClosedPkg = pkg;
-            if (!sameEpisode) log(pkg, best.why);   // counts once + emits a single CLOSED signal
+            if (!sameEpisode) {                     // counts once + emits a single CLOSED signal per episode
+                lastClosedAt = now; lastClosedPkg = pkg;   // anchor the episode at the first logged close,
+                log(pkg, best.why);                        // NOT every retry tap, or an actively-tapped ad never re-logs
+            }
         }
     }
 
@@ -227,7 +327,13 @@ public class AdCloserService extends AccessibilityService {
 
         CharSequence cn = node.getClassName();
         boolean web = inWebView || (cn != null && cn.toString().contains("WebView"));
-        if (web) fWeb = true;
+        if (web) {
+            fWeb = true;
+            // A WebView's virtual children (the end-card's Button/Image/text) are often NOT populated in the
+            // service's cached tree on a timer pass (no content event) — so a static ad end-card looks empty and
+            // its close X is missed. Force a fresh fetch so getChild() returns the current in-page elements.
+            try { node.refresh(); } catch (Exception ignored) { }
+        }
 
         String t = norm(node.getText());
         String d = norm(node.getContentDescription());
@@ -237,6 +343,14 @@ public class AdCloserService extends AccessibilityService {
             for (String s : HINT_SWIPE) if (label.contains(s)) { fSwipe = true; break; }
             for (String s : HINT_TAP)   if (label.contains(s)) { fTap = true; break; }
             for (String s : HINT_ADCTA) if (label.contains(s)) { fAdCta = true; break; }
+            // the pure "visit the store" button (short label, no install/download word)
+            if (!hasVisit && label.length() <= 24 && !hasWord(label, INSTALL_WORDS) && hasWord(label, VISIT_WORDS)) {
+                Rect vr = new Rect();
+                node.getBoundsInScreen(vr);
+                if (vr.width() > 0 && vr.height() > 0 && vr.width() < 700 && vr.height() < 400) {
+                    visitRect = vr; hasVisit = true;
+                }
+            }
         }
 
         if (!label.isEmpty() && !blocked(label)) {
@@ -246,18 +360,39 @@ public class AdCloserService extends AccessibilityService {
                 node.getBoundsInScreen(r);
                 boolean okSize = r.width() > 0 && r.height() > 0 && r.width() < 700 && r.height() < 700;
                 boolean corner = nearCorner(r, sw, sh);
+                boolean smallGlyph = r.width() < 260 && r.height() < 260;
                 // trusted word: accept anywhere a real label can be.
-                // bare glyph: only when native (not in WebView) and parked in a screen corner — dodges decoy X.
-                boolean accept = okSize && (type == WORD || (!web && corner));
+                // bare glyph: a small X parked in a screen corner — accepted even inside a WebView, because the
+                // post-store-visit end-card close is a corner glyph in the ad WebView. A rare mis-tap on a corner
+                // decoy just does the store round-trip, after which the real end-card X closes it (self-healing).
+                boolean accept = okSize && (type == WORD || (corner && smallGlyph));
                 if (accept) addCandidate(out, node, r, label, type == WORD, web, sw, sh);
             }
-        } else if (prefs.getBoolean(Prefs.AGGRESSIVE, false) && label.isEmpty() && node.isClickable() && !web) {
-            boolean imageLike = cn != null && (cn.toString().contains("Image") || cn.toString().contains("Button"));
-            if (imageLike) {
-                Rect r = new Rect();
-                node.getBoundsInScreen(r);
-                boolean small = r.width() > 0 && r.width() < 220 && r.height() > 0 && r.height() < 220;
-                if (small && nearCorner(r, sw, sh)) addCandidate(out, node, r, "코너 X(적극모드)", false, false, sw, sh);
+        } else if (label.isEmpty()) {
+            Rect r = new Rect();
+            node.getBoundsInScreen(r);
+            boolean small = r.width() > 0 && r.width() < 220 && r.height() > 0 && r.height() < 220;
+            boolean imageOrView = cn != null && (cn.toString().contains("Image")
+                    || cn.toString().contains("Button") || cn.toString().endsWith(".View"));
+            // Unlabeled end-card close: a small image/view in a TOP corner of a reward-ad WebView. These are
+            // often NOT clickable in the a11y tree (AppLovin/Moloco draw the X themselves), so we don't require
+            // clickable — a coordinate tap on it closes the card. Top corners only, to avoid the bottom "i"/buttons.
+            // Only on a confirmed ad surface: inside the ad's WebView (web), or a fullscreen-ad activity. The
+            // reward host app's own MainActivity is native (web=false) and NOT an ad activity, so its corner
+            // buttons are never tapped — this is what stops the false taps seen on cashcharge MainActivity.
+            boolean onAd = web || isAdActivity(lastWinClass);
+            if (allowBareCorner && onAd && small && imageOrView && adCardCloseZone(r, sw, sh)) {
+                // Unlabeled end-card close (Image/Button/View). AppLovin/Moloco draw a non-clickable X; Fyber uses
+                // a small Button that may report clickable=false in the a11y tree — so we do NOT require clickable,
+                // only the ad surface + the end-card close zone (top corner / top-right of the card).
+                addCandidate(out, node, r, "엔드카드 X", false, web, sw, sh);
+            } else if (allowBareCorner && onAd
+                    && node.isClickable() && small && adCardCloseZone(r, sw, sh)) {
+                // Fyber/Inneractive clickable end-card X that isn't an Image/Button/View (e.g. a FrameLayout).
+                addCandidate(out, node, r, "엔드카드 X(코너)", false, web, sw, sh);
+            } else if (prefs.getBoolean(Prefs.AGGRESSIVE, false) && node.isClickable() && !web) {
+                boolean imageLike = cn != null && (cn.toString().contains("Image") || cn.toString().contains("Button"));
+                if (imageLike && small && nearCorner(r, sw, sh)) addCandidate(out, node, r, "코너 X(적극모드)", false, false, sw, sh);
             }
         }
 
@@ -298,6 +433,27 @@ public class AdCloserService extends AccessibilityService {
         return side && topBottom;
     }
 
+    private static boolean extremeTopCorner(Rect r, int sw, int sh) {
+        if (sw <= 0 || sh <= 0) return false;
+        int cx = r.centerX(), cy = r.centerY();
+        boolean side = cx < sw * 0.18f || cx > sw * 0.82f;
+        boolean top = cy < sh * 0.15f;
+        return side && top;
+    }
+
+    /**
+     * Close-X zone for a confirmed ad end-card (gated by the ad-surface check at the call site). Covers the extreme
+     * top corner AND the top-right of an inner card: some interstitial end-cards (Fyber/Inneractive) draw the X
+     * at the top-right of a card that starts mid-screen, e.g. [990,898] on 1080×2400 (38% down) — too low for
+     * extremeTopCorner. Large install/CTA buttons are excluded separately by the small-size check.
+     */
+    private static boolean adCardCloseZone(Rect r, int sw, int sh) {
+        if (sw <= 0 || sh <= 0) return false;
+        if (extremeTopCorner(r, sw, sh)) return true;
+        int cx = r.centerX(), cy = r.centerY();
+        return cx > sw * 0.80f && cy < sh * 0.42f;   // top-right of the end-card (above the rating/CTA rows)
+    }
+
     private static int cornerDistance(Rect r, int sw, int sh) {
         if (sw <= 0 || sh <= 0) return 0;
         int cx = r.centerX(), cy = r.centerY();
@@ -319,10 +475,13 @@ public class AdCloserService extends AccessibilityService {
     private boolean tap(Candidate c, int attempt) {
         int x = c.rect.centerX(), y = c.rect.centerY();
         int w = c.rect.width(), h = c.rect.height();
-        boolean smallBtn = w > 0 && h > 0 && w <= 300 && h <= 300;   // a real X/close button, not a big panel
+        boolean smallBtn = w > 0 && h > 0 && w <= 360 && h <= 360;   // a real X/close button, not a big panel
 
-        boolean preferGesture = smallBtn && (attempt % 2 == 0);
-        if (preferGesture) {
+        // A candidate inside a WebView/creative (incl. the Moloco "Skip"=Google-Play CTA, w≈320) almost always
+        // ignores ACTION_CLICK: clickNode() returns success while nothing happens on screen, so tap() thought
+        // it had closed the ad and never tried a real touch. Those MUST be tapped by coordinate gesture first.
+        boolean gestureFirst = c.inWebView || (smallBtn && attempt % 2 == 0);
+        if (gestureFirst) {
             if (gestureTap(x, y)) return true;
             return clickNode(c.node);
         } else {
@@ -372,35 +531,87 @@ public class AdCloserService extends AccessibilityService {
 
     /**
      * When an ad is stuck on a "swipe / tap to continue" screen (no close button yet), perform a gentle
-     * interaction so it advances to where the real close/CTA appears. Only on screens that look like a
-     * playable ad (interaction hint text, or an app-store CTA inside a WebView). The gesture stays in the
-     * centre safe zone — away from the top CTA/countdown, the bottom banner, and the bottom-left "i" info
-     * button — so it never opens the store by itself. Capped per ad so it can't flail forever.
+     * interaction so it advances to where the real close/CTA appears. Only on screens that explicitly ask for
+     * an interaction (a swipe/tap INSTRUCTION). A mere store CTA (fAdCta: "Google Play"/"지금 설치") is NOT a
+     * reason to nudge — a VIDEO ad also carries such a CTA, and nudging it would tap the video and open the
+     * store (false click-through). The gesture stays in the centre safe zone — away from the top CTA/countdown,
+     * the bottom banner, and the bottom-left "i" info button. Capped per ad so it can't flail forever.
      */
     private void maybeNudge(String pkg, int sw, int sh) {
         if (prefs == null || !prefs.getBoolean(Prefs.PROGRESS, true)) return;
         if (sw <= 0 || sh <= 0) return;
 
-        boolean playable = fSwipe || fTap || (fAdCta && fWeb);
-        if (!playable) { nudgeCount = 0; return; }
+        // Only nudge when the ad explicitly instructs a swipe/tap (playable), AND we're on a real ad surface.
+        // fAdCta alone (a store CTA, present on ordinary video ads too) must NOT trigger a nudge/tap.
+        boolean hint = fSwipe || fTap;
+        boolean adSurface = fWeb || isAdHost(pkg);
+        if (!hint || !adSurface) { nudgeCount = 0; return; }   // not an interactive playable → never nudge
 
         long now = SystemClock.uptimeMillis();
         if (!pkg.equals(lastNudgePkg) || now - lastNudgeAt > 9000) nudgeCount = 0;   // new ad session
         if (now - lastNudgeAt < 2200) return;      // one nudge at a time
-        if (nudgeCount >= 8) return;               // give up and let the user act
+        if (nudgeCount >= 20) return;              // long-stuck ad: stop and let the user act
 
         int cx = sw / 2;
-        // swipe first (safest for "스와이프하여 이동"); alternate in a centre tap for "tap to continue" ads
-        boolean doTap = (fTap && !fSwipe) || (nudgeCount % 2 == 1);
-        boolean ok;
-        if (doTap) {
-            ok = gestureTap(cx, (int) (sh * 0.5f));
+        boolean ok; String why;
+        if (fTap && !fSwipe) {
+            ok = gestureTap(cx, (int) (sh * 0.5f)); why = "행동형 진행(탭)";
         } else {
-            ok = gestureSwipe(cx, (int) (sh * 0.60f), cx, (int) (sh * 0.40f), 260);
+            // Vary the gesture so drag-to-move / joystick playables actually advance, staying in the safe zone
+            // (clear of the top CTA/countdown, the bottom banner, and the bottom-left "i" info button).
+            switch (nudgeCount % 4) {
+                case 0:  ok = gestureSwipe(cx, (int) (sh * 0.62f), cx, (int) (sh * 0.40f), 280); why = "행동형 진행(스와이프↑)"; break;
+                case 1:  ok = gestureSwipe(cx, (int) (sh * 0.44f), cx, (int) (sh * 0.66f), 280); why = "행동형 진행(스와이프↓)"; break;
+                case 2:  // lower-right drag — where joystick/drag controls usually sit (away from the left 'i')
+                         ok = gestureSwipe((int) (sw * 0.62f), (int) (sh * 0.72f), (int) (sw * 0.62f), (int) (sh * 0.58f), 320);
+                         why = "행동형 진행(드래그)"; break;
+                default: ok = gestureTap(cx, (int) (sh * 0.5f)); why = "행동형 진행(탭)"; break;
+            }
         }
         if (ok) {
             lastNudgeAt = now; lastNudgePkg = pkg; nudgeCount++; adSeenAt = now;
-            log(pkg, doTap ? "행동형 진행(탭)" : "행동형 진행(스와이프)", false);
+            log(pkg, why, false);
+        }
+    }
+
+    private static boolean isAdHost(String pkg) {
+        if (pkg == null) return false;
+        String p = pkg.toLowerCase(Locale.ROOT);
+        for (String h : AD_HOST) if (p.contains(h)) return true;
+        return false;
+    }
+
+    /** True when the foreground activity is a fullscreen ad/interstitial — i.e. an actual ad is on screen. */
+    private static boolean isAdActivity(String cls) {
+        if (cls == null) return false;
+        String c = cls.toLowerCase(Locale.ROOT);
+        for (String m : AD_ACTIVITY) if (c.contains(m)) return true;
+        return false;
+    }
+
+    private static boolean hasWord(String label, String[] words) {
+        for (String w : words) if (label.contains(w)) return true;
+        return false;
+    }
+
+    /**
+     * Stuck-reward exception: some reward ads only reveal the close/reward after you tap their "Google Play"
+     * visit button and come back. Tap that button — but only under tight conditions, so we never randomly
+     * open the store: toggle on, no close present (checked by caller), a known reward-ad package, a real
+     * visit button that is NOT an install/download button, the ad has been stuck ≥12s, and at most twice per
+     * ad. After this, the Play auto-return (above) brings us back and the close gets tapped.
+     */
+    private void maybeVisit(String pkg) {
+        if (prefs == null || !prefs.getBoolean(Prefs.VISIT, true)) return;
+        if (!hasVisit || visitRect == null) return;
+        if (!isAdHost(pkg)) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - adSessionStart < VISIT_DELAY_MS) return;   // let a timed skip/X appear first
+        if (visitTaps >= 2) return;
+        if (now - lastVisitAt < 8000) return;
+        if (gestureTap(visitRect.centerX(), visitRect.centerY())) {
+            visitTaps++; lastVisitAt = now; adSeenAt = now;
+            log(pkg, "방문 버튼 자동탭(스토어)", false);
         }
     }
 
@@ -470,6 +681,24 @@ public class AdCloserService extends AccessibilityService {
     }
 
     private static final String SIGNAL_TAG = "ADCLOSER";
+
+    /** Remember a compact, sanitized snapshot of the current ad surface so a user report can describe it.
+     *  Diagnostics only — no personal data, no screen text, just package/window/flags. */
+    private void recordAdContext(String pkg, List<Candidate> found) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            sb.append("pkg=").append(pkg == null ? "?" : pkg);
+            if (lastWinClass != null && !lastWinClass.isEmpty()) sb.append(" win=").append(lastWinClass);
+            sb.append(" web=").append(fWeb).append(" cta=").append(fAdCta)
+              .append(" swipe=").append(fSwipe).append(" tap=").append(fTap)
+              .append(" close=").append(found == null ? 0 : found.size());
+            if (found != null && !found.isEmpty() && found.get(0).why != null)
+                sb.append(" first=").append(found.get(0).why);
+            String s = sb.toString();
+            if (s.length() > 400) s = s.substring(0, 400);
+            prefs.edit().putString(Prefs.LAST_AD, s).apply();
+        } catch (Exception ignored) { }
+    }
 
     private static String shortPkg(String pkg) {
         if (pkg == null || pkg.isEmpty()) return "?";
