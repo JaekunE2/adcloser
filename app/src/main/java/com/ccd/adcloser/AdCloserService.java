@@ -99,6 +99,10 @@ public class AdCloserService extends AccessibilityService {
     private String lastNudgePkg = "";
     // flags gathered during a scan pass, used to decide whether the screen is an action-required ad
     private boolean fWeb, fAdCta, fSwipe, fTap;
+    // This pass is on a real ad surface (known reward host OR a fullscreen-ad activity). A labeled close
+    // (닫기 / 건너뛰기 / ✕) is auto-tapped ONLY when this is true — so the host app's own screens (e.g. an
+    // event/landing page with its own 닫기/X that the user is navigating into) are never closed.
+    private boolean curAdCtx;
     private boolean hasVisit;           // a "visit the store" button was seen this pass
     private Rect visitRect;             // its bounds (for the stuck-reward exception)
     private boolean allowBareCorner;    // this pass is a known reward ad → an unlabeled corner X may be the close
@@ -250,6 +254,7 @@ public class AdCloserService extends AccessibilityService {
         fWeb = fAdCta = fSwipe = fTap = false;
         hasVisit = false; visitRect = null;
         allowBareCorner = isAdHost(pkg);   // only trust an unlabeled corner X inside a known reward ad
+        curAdCtx = isAdHost(pkg) || isAdActivity(lastWinClass);   // labeled closes need real ad evidence
         List<Candidate> found = new ArrayList<>();
         scan(root, found, 0, false, sw, sh);
         // Keep scanning while an ad is (or may still be) on top. This must NOT depend only on the
@@ -364,11 +369,12 @@ public class AdCloserService extends AccessibilityService {
                 boolean okSize = r.width() > 0 && r.height() > 0 && r.width() < 700 && r.height() < 700;
                 boolean corner = nearCorner(r, sw, sh);
                 boolean smallGlyph = r.width() < 260 && r.height() < 260;
-                // trusted word: accept anywhere a real label can be.
-                // bare glyph: a small X parked in a screen corner — accepted even inside a WebView, because the
-                // post-store-visit end-card close is a corner glyph in the ad WebView. A rare mis-tap on a corner
-                // decoy just does the store round-trip, after which the real end-card X closes it (self-healing).
-                boolean accept = okSize && (type == WORD || (corner && smallGlyph));
+                // A labeled close (WORD like 닫기/건너뛰기, or a bare ✕ GLYPH in a corner) is auto-tapped ONLY on a
+                // real ad surface (curAdCtx = known reward host OR a fullscreen-ad activity). This stops the service
+                // from closing the host app's OWN screens — e.g. a 모니모 event/landing page whose 닫기/X the user is
+                // trying to navigate INTO was being tapped before the user could reach the "go to ad" button.
+                // Reward apps (isAdHost) and recognised ad activities (Moloco/AppLovin/AdMob …) still close normally.
+                boolean accept = okSize && curAdCtx && (type == WORD || (corner && smallGlyph));
                 if (accept) addCandidate(out, node, r, label, type == WORD, web, sw, sh);
             }
         } else if (label.isEmpty()) {

@@ -11,8 +11,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.SweepGradient;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -54,10 +57,10 @@ public class MainActivity extends Activity {
     private static final int C_BLUE   = 0xFF1E88E5;
     private static final int C_BLUE2  = 0xFF1565C0;
 
-    // hero button face colors by state
+    // hero button face colors by state — blue while protecting, grey when paused/off
     private static final int FACE_PROTECTED = 0xFF0E5FAE;
-    private static final int FACE_PAUSED    = 0xFF2E6CA6;
-    private static final int FACE_OFF       = 0xFF3E6C98;
+    private static final int FACE_PAUSED    = 0xFF8A94A0;
+    private static final int FACE_OFF       = 0xFFAEB6BF;
     private static final int RING_CYAN      = 0xFF9CF5FF;
 
     private static final int ST_OFF = 0, ST_PAUSED = 1, ST_PROTECTED = 2;
@@ -83,6 +86,8 @@ public class MainActivity extends Activity {
 
     // GPT-designed micro-interactions
     private View pulseRing;
+    private EdgeWaveView edgeWave;
+    private android.animation.ObjectAnimator waveAnim;
     private AnimatorSet pulse;
     private ValueAnimator counter;
     private int displayedCount = -1;
@@ -93,6 +98,39 @@ public class MainActivity extends Activity {
     /** Big shield button; the spring press is driven by a StateListAnimator (see installPress). */
     private static class ShieldButton extends FrameLayout {
         ShieldButton(Context c) { super(c); setClickable(true); setFocusable(true); }
+    }
+
+    /**
+     * A bright "wave" segment that travels around the shield's rim while protecting. A ring drawn with a
+     * SweepGradient (mostly transparent with one luminous arc); rotating the view sends the arc along the edge.
+     */
+    private static class EdgeWaveView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float stroke;
+        EdgeWaveView(Context c, float strokeW) {
+            super(c);
+            stroke = strokeW;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(strokeW);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            // one luminous arc riding on a transparent ring; rotation animates it around the rim.
+            // same hue (RING_CYAN) with rising alpha toward the head, fading to transparent at the seam.
+            int rgb = RING_CYAN & 0x00FFFFFF;
+            int clear = rgb;                 // alpha 0
+            int mid   = 0x559CF5FF;          // ~33%
+            int bright = RING_CYAN;          // full
+            int[] colors = { clear, clear, mid, bright, clear };
+            float[] pos  = { 0f, 0.70f, 0.88f, 0.97f, 1f };
+            paint.setShader(new SweepGradient(w / 2f, h / 2f, colors, pos));
+        }
+        @Override protected void onDraw(Canvas cv) {
+            float pad = stroke;
+            cv.drawOval(pad, pad, getWidth() - pad, getHeight() - pad, paint);
+        }
     }
 
     @Override
@@ -149,6 +187,12 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         rlp.setMargins(dp(6), dp(6), dp(6), dp(6));
         heroBtn.addView(ring, rlp);
+
+        // edge wave (a bright arc that travels around the shield rim while protecting)
+        edgeWave = new EdgeWaveView(this, dp(3));
+        edgeWave.setAlpha(0f);
+        int waveSize = dp(150);
+        heroBtn.addView(edgeWave, new FrameLayout.LayoutParams(waveSize, waveSize, Gravity.CENTER));
 
         // face disc
         face = new GradientDrawable();
@@ -325,6 +369,7 @@ public class MainActivity extends Activity {
         super.onPause();
         if (breath != null) breath.cancel();
         if (transition != null) transition.cancel();
+        if (waveAnim != null) waveAnim.cancel();
         if (pulse != null) pulse.cancel();
         if (counter != null) {
             counter.cancel();
@@ -475,10 +520,10 @@ public class MainActivity extends Activity {
                 : state == ST_PAUSED ? R.string.state_paused_sub : R.string.state_off_sub));
 
         boolean active = state == ST_PROTECTED;
-        // breath start/stop runs BEFORE the same-state early return, so onResume re-arms the breath
-        // after onPause cancelled it (otherwise returning to a still-protected screen stays static).
-        if (active) { if (!breath.isStarted()) breath.start(); }
-        else breath.cancel();
+        // breath + edge wave start/stop run BEFORE the same-state early return, so onResume re-arms them
+        // after onPause cancelled them (otherwise returning to a still-protected screen stays static).
+        if (active) { if (!breath.isStarted()) breath.start(); startEdgeWave(); }
+        else { breath.cancel(); stopEdgeWave(); }
 
         if (state == shownState) return;
         int previous = shownState;
@@ -663,6 +708,26 @@ public class MainActivity extends Activity {
         v.setStateListAnimator(states);
         v.setClickable(true);
         v.setFocusable(true);
+    }
+
+    private void startEdgeWave() {
+        if (edgeWave == null) return;
+        boolean anim = Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled();
+        edgeWave.animate().alpha(1f).setDuration(260).start();
+        if (!anim) { edgeWave.setRotation(0f); return; }
+        if (waveAnim == null) {
+            waveAnim = ObjectAnimator.ofFloat(edgeWave, View.ROTATION, 0f, 360f);
+            waveAnim.setDuration(2600);
+            waveAnim.setInterpolator(new LinearInterpolator());
+            waveAnim.setRepeatCount(ValueAnimator.INFINITE);
+            waveAnim.setRepeatMode(ValueAnimator.RESTART);
+        }
+        if (!waveAnim.isStarted()) waveAnim.start();
+    }
+
+    private void stopEdgeWave() {
+        if (edgeWave != null) edgeWave.animate().alpha(0f).setDuration(220).start();
+        if (waveAnim != null) waveAnim.cancel();
     }
 
     private void playSuccessPulse() {
