@@ -53,6 +53,10 @@ The real end-to-end order most people need (confirmed on a current Samsung devic
 6. Turn **Ad Auto-Close** on. The home screen shows **● Accessibility service: ON** when it's working.
 7. Re-enable Play Protect if you turned it off.
 
+Steps 4–6 on the phone (your device's system screens will be in your phone's language; the callouts below are in English):
+
+<img src="assets/setup_accessibility.png" width="760" alt="Accessibility setup steps" />
+
 > Prefer adb? `adb install -r -g adcloser-vX.Y.apk` skips the Play Protect install prompt. You still do steps 4–6 on the phone by hand — accessibility can't be enabled over adb on Android 13+ (see below).
 
 ### Why Play Protect and "Restricted settings" get in the way
