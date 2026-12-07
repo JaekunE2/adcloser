@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Korean (used on Korean devices). English default lives in values/strings.xml. -->
+    <string name="app_name">광고 자동닫기</string>
+    <string name="service_label">광고 자동닫기 서비스</string>
+    <string name="service_desc">화면에 뜨는 광고의 닫기(X)·건너뛰기 버튼을 찾아 눌러 자동으로 닫아줍니다. 화면의 UI를 읽어 해당 버튼의 위치를 찾고, 그 버튼만 누릅니다.</string>
+
+    <!-- Main screen -->
+    <string name="intro">화면에 뜨는 광고의 닫기(X)·건너뛰기 버튼을 백그라운드에서 자동으로 눌러 닫아줍니다.</string>
+    <string name="status_on">● 접근성 서비스: 켜짐</string>
+    <string name="status_off">○ 접근성 서비스: 꺼짐 — 아래 버튼으로 켜주세요</string>
+    <string name="open_accessibility">접근성 설정 열기 (서비스 켜기)</string>
+    <string name="sw_enabled">  작동 (광고 자동닫기 ON/OFF)</string>
+    <string name="sw_progress">  행동형 광고 자동 진행: 스와이프/탭 요구 광고를 중앙에서 눌러 진행</string>
+    <string name="sw_visit">  멈춘 리워드 광고의 \'Google Play 방문\' 버튼 자동 탭 (설치 버튼은 안 누름)</string>
+    <string name="sw_aggressive">  적극 모드: 글자 없는 코너 X 이미지도 탭 (오탭 가능성 ↑)</string>
+    <string name="report_button">⚠  광고 오동작 신고 (안 닫힘 · 오탭 등)</string>
+    <string name="count_label">지금까지 닫은 광고: %1$d개</string>
+    <string name="recent_title">최근 닫은 광고</string>
+    <string name="log_empty">(아직 없음)</string>
+    <string name="clear_log">기록 지우기</string>
+
+    <!-- Report screen -->
+    <string name="report_title">광고 오동작 신고</string>
+    <string name="report_sub">안 닫히는 광고, 잘못 눌리는 화면, 앱 오작동을 알려주세요. 신고는 개발자에게 안전하게 전송되며, 받는 쪽에는 아무것도 저장되지 않고 개인정보도 포함되지 않습니다.</string>
+    <string name="lbl_type">문제 유형</string>
+    <string name="type_notclose">광고가 안 닫혀요</string>
+    <string name="type_falsetap">광고가 아닌데 눌러요</string>
+    <string name="type_malfunction">앱이 멈추거나 오작동</string>
+    <string name="type_other">기타</string>
+    <string name="lbl_desc">자세한 설명</string>
+    <string name="hint_desc">어떤 앱의 어떤 광고였는지, 어떻게 동작했는지 적어주세요.</string>
+    <string name="lbl_attach">스크린샷 · 영상 첨부</string>
+    <string name="attach_hint">먼저 스크린샷이나 화면 녹화를 찍은 뒤 첨부하세요. 최대 %1$d개, 파일당 50MB.</string>
+    <string name="btn_attach">＋ 스크린샷 / 영상 첨부</string>
+    <string name="lbl_diag">함께 보내는 진단 정보</string>
+    <string name="diag_hint">개인정보는 포함되지 않습니다. 보내기 전에 아래 내용을 확인하세요.</string>
+    <string name="btn_report_github">GitHub에 신고 (권장)</string>
+    <string name="btn_share">메일 / 다른 앱으로 보내기</string>
+    <string name="report_footer">신고는 HTTPS로 중계 서버에 전송되어 GitHub 이슈로 만들어지고, 중계 서버엔 아무것도 남지 않습니다. 앱에는 어떤 비밀키도 들어있지 않습니다. 영상은 \'다른 앱으로 공유\'로 첨부해 주세요.</string>
+    <string name="github_note">스크린샷/영상은 GitHub 이슈에 끌어다 놓아 첨부하세요 (아래 내용은 자동으로 채워집니다).</string>
+
+    <!-- Diagnostics labels -->
+    <string name="diag_type">유형</string>
+    <string name="diag_appver">앱 버전</string>
+    <string name="diag_device">기기</string>
+    <string name="diag_android">안드로이드</string>
+    <string name="diag_service">접근성 서비스</string>
+    <string name="diag_on">켜짐</string>
+    <string name="diag_off">꺼짐</string>
+    <string name="diag_count">지금까지 닫은 광고</string>
+    <string name="diag_lastad">직전 광고</string>
+    <string name="diag_recent">최근 기록</string>
+    <string name="attach_remove">삭제</string>
+    <string name="attach_default_name">첨부 파일</string>
+
+    <!-- Toasts -->
+    <string name="toast_open_fail">첨부를 열 수 없습니다.</string>
+    <string name="toast_max">첨부는 최대 %1$d개입니다.</string>
+    <string name="toast_image_only">이미지/영상만 첨부할 수 있습니다.</string>
+    <string name="toast_too_big">50MB가 넘는 파일은 첨부할 수 없습니다.</string>
+    <string name="toast_no_app">보낼 앱을 찾지 못했습니다.</string>
+    <string name="chooser_share">공유할 앱 선택</string>
+
+    <!-- Added keys (also added to values/strings.xml) -->
+    <string name="lbl_email">회신 받을 연락처 (선택)</string>
+    <string name="hint_email">you@example.com</string>
+    <string name="hint_email_note">선택 사항입니다. 개발자가 답장할 수 있도록 신고에만 포함되며, 이 기기에만 저장됩니다.</string>
+    <string name="btn_send_email">이메일로 보내기</string>
+    <string name="btn_send_share">다른 앱으로 공유</string>
+    <string name="report_subject">[광고 자동닫기] 신고: %1$s</string>
+    <string name="diag_section">--- 진단 정보 ---</string>
+    <string name="chooser_email">이메일 앱 선택</string>
+
+    <!-- Server send (proxy → GitHub issue) -->
+    <string name="btn_send_report">신고 보내기</string>
+    <string name="toast_sending">전송 중…</string>
+    <string name="toast_sent">신고가 접수되었습니다 (#%1$d). 감사합니다!</string>
+    <string name="toast_sent_ok">신고가 접수되었습니다. 감사합니다!</string>
+    <string name="toast_send_fail">전송에 실패했어요 — \'다른 앱으로 공유\'를 이용해 주세요.</string>
+    <string name="toast_video_share">영상은 자동 전송되지 않습니다 — \'다른 앱으로 공유\'로 첨부해 주세요.</string>
+    <string name="diag_contact">회신 연락처</string>
+</resources>

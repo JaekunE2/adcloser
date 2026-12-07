@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Report feature: POST a bug report to the stateless proxy (HTTPS only). No other network use. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:allowBackup="true"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:theme="@android:style/Theme.DeviceDefault.Light">
 
@@ -19,7 +23,7 @@
         <activity
             android:name=".ReportActivity"
             android:exported="false"
-            android:label="광고 오동작 신고" />
+            android:label="@string/report_title" />
 
         <service
             android:name=".AdCloserService"

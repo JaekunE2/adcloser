@@ -28,26 +28,50 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import android.util.Base64;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+
+import javax.net.ssl.HttpsURLConnection;
 
 /**
  * 광고 오동작 신고 화면.
  *
  * 설계 원칙 (보안):
- *  - 서버로 전송하지 않는다. 인터넷 권한도 없다. 사용자가 고른 메일/공유 앱을 통해서만 나간다.
- *    → 수신 서버가 없으므로 "이상한 데이터·악성 페이로드 주입" 같은 서버 공격면이 존재하지 않는다.
- *  - 보내는 모든 텍스트는 sanitize(제어문자·개행 제거, 길이 제한)한다.
- *    → 광고 앱이 심어 놓은 악의적 라벨이 메일 제목 헤더에 개행을 끼워 넣는(header injection) 것을 막는다.
- *  - 첨부는 시스템 선택기(SAF)로만 받는다. 파일 바이트를 우리가 열거나 파싱하지 않는다(실행·역직렬화 없음).
- *    개수·용량·MIME 타입을 검증하고, 이상하면 조용히 거른다.
+ *  - 기본 전송은 상태 없는 프록시(HTTPS)로 POST → 프록시가 GitHub 이슈를 만들고 즉시 잊는다.
+ *    프록시 주소는 APK에 박지 않고, 고정된 GitHub raw 포인터(endpoint.json)에서 읽어온다(회선 IP가 바뀌어도 자동 추적).
+ *    수신 측(GX10)엔 어떤 신고 데이터도 쌓이지 않는다(이슈 본문·첨부는 GitHub에만).
+ *  - 악성 입력 방어: 보내는 모든 텍스트는 sanitize(제어문자·개행 제거, 길이 제한), 서버도 동일하게 재검증.
+ *    공유 키(X-Adcloser-Key)는 속도 제한을 위한 1차 관문일 뿐이고, 진짜 방어는 서버의 레이트리밋·형식/크기 검증·이미지 매직바이트 검사다.
+ *  - 첨부는 시스템 선택기(SAF)로만 받는다. 파일 바이트를 실행·역직렬화하지 않는다. 서버 전송은 이미지 1장(png/jpeg/webp)만,
+ *    개수·용량·MIME을 검증하고, 영상·대용량은 '다른 앱으로 공유' 폴백으로 보낸다.
  *  - 진단 정보에는 개인정보가 들어가지 않는다(앱 버전·기기 모델·광고 패키지/플래그뿐).
+ *  - GitHub 토큰·SMTP 등 어떤 비밀값도 APK에 들어있지 않다.
  */
 public class ReportActivity extends Activity {
 
     private static final int REQ_PICK = 1001;
     private static final int MAX_ATTACH = 5;
     private static final long MAX_BYTES = 50L * 1024 * 1024;   // 50 MB per file
+
+    // ── Report delivery (stateless proxy → GitHub issue) ───────────────
+    /** Stable pointer. The proxy's real address (sslip.io, follows the home line's public IP) lives here, not in the APK. */
+    private static final String POINTER_URL =
+            "https://raw.githubusercontent.com/JaekunE2/adcloser/main/endpoint.json";
+    /** Shared app key — only a speed bump; the server's rate-limit + validation is the real defense. Not a secret token. */
+    private static final String APP_KEY = "3be50e2a3b7c31f106c6a6c455530f3c";
+    /** Stable, locale-independent type codes the server expects (chip order). */
+    private static final String[] TYPE_CODES = { "ad-not-closing", "false-tap", "malfunction", "other" };
+    /** Raw image bytes cap we base64 into the request (server hard-caps at 8 MB; stay under the 11 MB body limit). */
+    private static final long MAX_SEND_IMAGE = 6L * 1024 * 1024;
 
     private static final int C_BG     = 0xFFF4F6F9;
     private static final int C_CARD   = 0xFFFFFFFF;
@@ -63,10 +87,10 @@ public class ReportActivity extends Activity {
     private EditText descField;
     private TextView diagView;
     private LinearLayout attachBox;
+    private Button sendBtn;
+    private volatile boolean sending = false;
     private final List<Uri> attachments = new ArrayList<>();
-    private final String[] TYPES = {
-            "광고가 안 닫혀요", "광고가 아닌데 눌러요", "앱이 멈추거나 오작동", "기타"
-    };
+    private String[] TYPES;
     private int selectedType = 0;
     private final List<TextView> chips = new ArrayList<>();
 
@@ -74,6 +98,13 @@ public class ReportActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences(Prefs.NAME, MODE_PRIVATE);
+
+        TYPES = new String[]{
+                getString(R.string.type_notclose),
+                getString(R.string.type_falsetap),
+                getString(R.string.type_malfunction),
+                getString(R.string.type_other)
+        };
 
         ScrollView outer = new ScrollView(this);
         outer.setBackgroundColor(C_BG);
@@ -85,15 +116,14 @@ public class ReportActivity extends Activity {
 
         // ── Header ──────────────────────────────────────────────
         TextView title = new TextView(this);
-        title.setText("광고 오동작 신고");
+        title.setText(getString(R.string.report_title));
         title.setTextSize(24);
         title.setTextColor(C_TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("안 닫히는 광고, 잘못 눌리는 화면, 앱 오작동을 알려주세요. "
-                + "서버로 보내지 않고, 고르신 메일/공유 앱으로만 전송됩니다.");
+        sub.setText(getString(R.string.report_sub));
         sub.setTextSize(13);
         sub.setTextColor(C_SUB);
         sub.setPadding(0, dp(4), 0, dp(14));
@@ -101,9 +131,9 @@ public class ReportActivity extends Activity {
 
         // ── Card: 받는 사람 ─────────────────────────────────────
         LinearLayout c1 = card(root);
-        label(c1, "받는 사람 (이메일)");
+        label(c1, getString(R.string.lbl_email));
         emailField = new EditText(this);
-        emailField.setHint("you@example.com");
+        emailField.setHint(getString(R.string.hint_email));
         emailField.setSingleLine(true);
         emailField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         emailField.setText(prefs.getString(Prefs.REPORT_EMAIL, ""));
@@ -117,11 +147,11 @@ public class ReportActivity extends Activity {
             }
         });
         c1.addView(emailField);
-        hint(c1, "이 기기에만 저장됩니다. 비워두면 보낼 때 앱을 직접 고릅니다.");
+        hint(c1, getString(R.string.hint_email_note));
 
         // ── Card: 문제 유형 ─────────────────────────────────────
         LinearLayout c2 = card(root);
-        label(c2, "문제 유형");
+        label(c2, getString(R.string.lbl_type));
         LinearLayout chipRow = new LinearLayout(this);
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
         // simple wrap: two rows of chips
@@ -148,9 +178,9 @@ public class ReportActivity extends Activity {
 
         // ── Card: 설명 ──────────────────────────────────────────
         LinearLayout c3 = card(root);
-        label(c3, "자세한 설명");
+        label(c3, getString(R.string.lbl_desc));
         descField = new EditText(this);
-        descField.setHint("어떤 앱의 어떤 광고였는지, 어떻게 동작했는지 적어주세요.");
+        descField.setHint(getString(R.string.hint_desc));
         descField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         descField.setMinLines(4);
         descField.setGravity(Gravity.TOP | Gravity.START);
@@ -160,9 +190,9 @@ public class ReportActivity extends Activity {
 
         // ── Card: 첨부 ──────────────────────────────────────────
         LinearLayout c4 = card(root);
-        label(c4, "스크린샷 · 영상 첨부");
-        hint(c4, "먼저 스크린샷이나 화면 녹화를 찍은 뒤 첨부하세요. 최대 " + MAX_ATTACH + "개, 파일당 50MB.");
-        Button pick = accentButton("＋ 스크린샷 / 영상 첨부", false);
+        label(c4, getString(R.string.lbl_attach));
+        hint(c4, getString(R.string.attach_hint, MAX_ATTACH));
+        Button pick = accentButton(getString(R.string.btn_attach), false);
         pick.setOnClickListener(v -> pickMedia());
         c4.addView(pick);
         attachBox = new LinearLayout(this);
@@ -172,8 +202,8 @@ public class ReportActivity extends Activity {
 
         // ── Card: 진단 정보 ─────────────────────────────────────
         LinearLayout c5 = card(root);
-        label(c5, "함께 보내는 진단 정보");
-        hint(c5, "개인정보는 포함되지 않습니다. 보내기 전에 아래 내용을 확인하세요.");
+        label(c5, getString(R.string.lbl_diag));
+        hint(c5, getString(R.string.diag_hint));
         diagView = new TextView(this);
         diagView.setTextSize(12);
         diagView.setTextColor(C_SUB);
@@ -184,21 +214,20 @@ public class ReportActivity extends Activity {
         c5.addView(diagView);
 
         // ── Send buttons ────────────────────────────────────────
-        Button sendMail = accentButton("이메일로 보내기", true);
-        LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) sendMail.getLayoutParams();
+        sendBtn = accentButton(getString(R.string.btn_send_report), true);
+        LinearLayout.LayoutParams blp = (LinearLayout.LayoutParams) sendBtn.getLayoutParams();
         blp.topMargin = dp(10);
-        sendMail.setOnClickListener(v -> send(true));
-        root.addView(sendMail);
+        sendBtn.setOnClickListener(v -> sendToServer());
+        root.addView(sendBtn);
 
-        Button share = accentButton("다른 앱으로 공유", false);
+        Button share = accentButton(getString(R.string.btn_send_share), false);
         LinearLayout.LayoutParams blp2 = (LinearLayout.LayoutParams) share.getLayoutParams();
         blp2.topMargin = dp(8);
         share.setOnClickListener(v -> send(false));
         root.addView(share);
 
         TextView footer = new TextView(this);
-        footer.setText("이 앱은 서버로 아무것도 전송하지 않습니다. 인터넷 권한이 없으며, "
-                + "리포트는 사용자가 선택한 메일/공유 앱을 통해서만 나갑니다.");
+        footer.setText(getString(R.string.report_footer));
         footer.setTextSize(11);
         footer.setTextColor(C_SUB);
         footer.setPadding(dp(2), dp(14), dp(2), 0);
@@ -294,7 +323,7 @@ public class ReportActivity extends Activity {
             i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             startActivityForResult(i, REQ_PICK);
         } catch (Exception e) {
-            toast("첨부를 열 수 없습니다.");
+            toast(getString(R.string.toast_open_fail));
         }
     }
 
@@ -311,7 +340,7 @@ public class ReportActivity extends Activity {
         }
         for (Uri u : picked) {
             if (u == null) continue;
-            if (attachments.size() >= MAX_ATTACH) { toast("첨부는 최대 " + MAX_ATTACH + "개입니다."); break; }
+            if (attachments.size() >= MAX_ATTACH) { toast(getString(R.string.toast_max, MAX_ATTACH)); break; }
             if (!validAttachment(u)) continue;
             if (attachments.contains(u)) continue;
             try {
@@ -327,7 +356,7 @@ public class ReportActivity extends Activity {
         try {
             String type = getContentResolver().getType(u);
             if (type == null || !(type.startsWith("image/") || type.startsWith("video/"))) {
-                toast("이미지/영상만 첨부할 수 있습니다.");
+                toast(getString(R.string.toast_image_only));
                 return false;
             }
             long size = -1;
@@ -338,7 +367,7 @@ public class ReportActivity extends Activity {
                     if (cs.moveToFirst() && si >= 0 && !cs.isNull(si)) size = cs.getLong(si);
                 } finally { cs.close(); }
             }
-            if (size > MAX_BYTES) { toast("50MB가 넘는 파일은 첨부할 수 없습니다."); return false; }
+            if (size > MAX_BYTES) { toast(getString(R.string.toast_too_big)); return false; }
             return true;
         } catch (Exception e) {
             return false;
@@ -363,7 +392,7 @@ public class ReportActivity extends Activity {
             name.setLayoutParams(nlp);
             row.addView(name);
             TextView rm = new TextView(this);
-            rm.setText("삭제");
+            rm.setText(getString(R.string.attach_remove));
             rm.setTextSize(13);
             rm.setTextColor(0xFFC0392B);
             rm.setPadding(dp(10), 0, dp(4), 0);
@@ -383,7 +412,7 @@ public class ReportActivity extends Activity {
                 } finally { cs.close(); }
             }
         } catch (Exception ignored) { }
-        return "첨부 파일";
+        return getString(R.string.attach_default_name);
     }
 
     // ── Diagnostics (no personal data) ──────────────────────────
@@ -394,17 +423,17 @@ public class ReportActivity extends Activity {
 
     private String buildDiagnostics() {
         StringBuilder sb = new StringBuilder();
-        sb.append("유형: ").append(TYPES[selectedType]).append('\n');
-        sb.append("앱 버전: ").append(appVersion()).append('\n');
-        sb.append("기기: ").append(sanitize(Build.MANUFACTURER + " " + Build.MODEL, 60)).append('\n');
-        sb.append("안드로이드: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
-        sb.append("접근성 서비스: ").append(isServiceEnabled() ? "켜짐" : "꺼짐").append('\n');
-        sb.append("지금까지 닫은 광고: ").append(prefs.getInt(Prefs.COUNT, 0)).append("개\n");
+        sb.append(getString(R.string.diag_type)).append(": ").append(TYPES[selectedType]).append('\n');
+        sb.append(getString(R.string.diag_appver)).append(": ").append(appVersion()).append('\n');
+        sb.append(getString(R.string.diag_device)).append(": ").append(sanitize(Build.MANUFACTURER + " " + Build.MODEL, 60)).append('\n');
+        sb.append(getString(R.string.diag_android)).append(": ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
+        sb.append(getString(R.string.diag_service)).append(": ").append(isServiceEnabled() ? getString(R.string.diag_on) : getString(R.string.diag_off)).append('\n');
+        sb.append(getString(R.string.diag_count)).append(": ").append(prefs.getInt(Prefs.COUNT, 0)).append('\n');
         String lastAd = prefs.getString(Prefs.LAST_AD, "");
-        if (!TextUtils.isEmpty(lastAd)) sb.append("직전 광고: ").append(sanitize(lastAd, 400)).append('\n');
+        if (!TextUtils.isEmpty(lastAd)) sb.append(getString(R.string.diag_lastad)).append(": ").append(sanitize(lastAd, 400)).append('\n');
         String log = prefs.getString(Prefs.LOG, "");
         if (!TextUtils.isEmpty(log)) {
-            sb.append("최근 기록:\n");
+            sb.append(getString(R.string.diag_recent)).append(":\n");
             String[] lines = log.split("\n");
             for (int i = 0; i < Math.min(5, lines.length); i++) sb.append("  ").append(sanitize(lines[i], 120)).append('\n');
         }
@@ -434,9 +463,9 @@ public class ReportActivity extends Activity {
 
     private void send(boolean preferEmail) {
         String email = sanitize(prefs.getString(Prefs.REPORT_EMAIL, ""), 120).replaceAll("\\s", "");
-        String subject = sanitize("[광고 자동닫기] 신고: " + TYPES[selectedType], 120);
+        String subject = sanitize(getString(R.string.report_subject, TYPES[selectedType]), 120);
         String desc = sanitizeMultiline(descField.getText() == null ? "" : descField.getText().toString(), 4000);
-        String body = (desc.isEmpty() ? "" : desc + "\n\n") + "--- 진단 정보 ---\n" + buildDiagnostics();
+        String body = (desc.isEmpty() ? "" : desc + "\n\n") + getString(R.string.diag_section) + "\n" + buildDiagnostics();
 
         try {
             Intent intent;
@@ -447,7 +476,7 @@ public class ReportActivity extends Activity {
                     intent.putExtra(Intent.EXTRA_EMAIL, new String[]{email});
                     intent.putExtra(Intent.EXTRA_SUBJECT, subject);
                     intent.putExtra(Intent.EXTRA_TEXT, body);
-                    startActivity(Intent.createChooser(intent, "이메일 앱 선택"));
+                    startActivity(Intent.createChooser(intent, getString(R.string.chooser_email)));
                     return;
                 }
                 intent = new Intent(Intent.ACTION_SEND);
@@ -473,10 +502,173 @@ public class ReportActivity extends Activity {
                     clip.addItem(new ClipData.Item(attachments.get(i)));
                 intent.setClipData(clip);
             }
-            startActivity(Intent.createChooser(intent, preferEmail ? "이메일 앱 선택" : "공유할 앱 선택"));
+            startActivity(Intent.createChooser(intent, preferEmail ? getString(R.string.chooser_email) : getString(R.string.chooser_share)));
         } catch (Exception e) {
-            toast("보낼 앱을 찾지 못했습니다.");
+            toast(getString(R.string.toast_no_app));
         }
+    }
+
+    // ── Send to the stateless proxy → GitHub issue (primary path) ───────
+
+    private void sendToServer() {
+        if (sending) return;
+        final String typeCode = TYPE_CODES[Math.max(0, Math.min(selectedType, TYPE_CODES.length - 1))];
+        String emailOpt = sanitize(prefs.getString(Prefs.REPORT_EMAIL, ""), 120).replaceAll("\\s", "");
+        final String desc = sanitizeMultiline(
+                (emailOpt.isEmpty() ? "" : getString(R.string.diag_contact) + ": " + emailOpt + "\n")
+                        + (descField.getText() == null ? "" : descField.getText().toString()), 4000);
+        final String diag = sanitizeMultiline(buildDiagnostics(), 4000);
+        final String ver = appVersion();
+
+        // one image only; video / oversized goes through the Share fallback
+        final Uri imageUri = firstImageUnder(MAX_SEND_IMAGE);
+        final String imageMime = imageUri == null ? null : normalizeImageMime(getContentResolver().getType(imageUri));
+        final boolean videoNote = hasVideoAttachment() || (imageUri == null && !attachments.isEmpty());
+
+        sending = true;
+        sendBtn.setEnabled(false);
+        sendBtn.setText(getString(R.string.toast_sending));
+
+        new Thread(() -> {
+            String err = null; int issueNo = -1;
+            try {
+                String endpoint = resolveEndpoint();
+                JSONObject o = new JSONObject();
+                o.put("type", typeCode);
+                o.put("description", desc);
+                o.put("diagnostics", diag);
+                o.put("appVersion", ver);
+                if (imageUri != null && imageMime != null) {
+                    byte[] bytes = readAllBytes(imageUri, MAX_SEND_IMAGE);
+                    if (bytes != null && bytes.length > 0) {
+                        JSONObject im = new JSONObject();
+                        im.put("mime", imageMime);
+                        im.put("b64", Base64.encodeToString(bytes, Base64.NO_WRAP));
+                        o.put("image", im);
+                    }
+                }
+                issueNo = postReport(endpoint, o.toString());
+            } catch (Exception e) {
+                err = e.getMessage();
+            }
+            final String ferr = err; final int fno = issueNo;
+            runOnUiThread(() -> {
+                sending = false;
+                sendBtn.setEnabled(true);
+                sendBtn.setText(getString(R.string.btn_send_report));
+                if (ferr == null) {
+                    toast(fno > 0 ? getString(R.string.toast_sent, fno) : getString(R.string.toast_sent_ok));
+                    if (videoNote) toast(getString(R.string.toast_video_share));
+                } else {
+                    toast(getString(R.string.toast_send_fail));
+                }
+            });
+        }).start();
+    }
+
+    /** Read the current proxy address from the stable GitHub pointer. */
+    private String resolveEndpoint() throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(POINTER_URL).openConnection();
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(8000);
+        c.setRequestProperty("Accept", "application/json");
+        try {
+            int code = c.getResponseCode();
+            if (code != 200) throw new Exception("pointer " + code);
+            String url = new JSONObject(readStream(c.getInputStream(), 4096)).optString("url", "");
+            if (!url.startsWith("https://")) throw new Exception("bad endpoint");
+            return url;
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private int postReport(String endpoint, String json) throws Exception {
+        URL u = new URL(endpoint.replaceAll("/+$", "") + "/report");
+        HttpsURLConnection c = (HttpsURLConnection) u.openConnection();
+        c.setConnectTimeout(12000);
+        c.setReadTimeout(20000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("X-Adcloser-Key", APP_KEY);
+        byte[] out = json.getBytes("UTF-8");
+        c.setFixedLengthStreamingMode(out.length);
+        OutputStream os = c.getOutputStream();
+        os.write(out);
+        os.close();
+        int code = c.getResponseCode();
+        InputStream is = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
+        String body = is == null ? "" : readStream(is, 2048);
+        c.disconnect();
+        if (code < 200 || code >= 300) throw new Exception("server " + code);
+        try { return new JSONObject(body).optInt("issue", -1); } catch (Exception e) { return -1; }
+    }
+
+    private static String readStream(InputStream is, int cap) throws Exception {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[2048]; int n, total = 0;
+        while ((n = is.read(buf)) != -1) { total += n; if (total > cap) break; bo.write(buf, 0, n); }
+        is.close();
+        return bo.toString("UTF-8");
+    }
+
+    /** Stream the attachment bytes; return null if it exceeds the cap (so we skip the image, text still sends). */
+    private byte[] readAllBytes(Uri u, long cap) {
+        try {
+            InputStream is = getContentResolver().openInputStream(u);
+            if (is == null) return null;
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n; long total = 0;
+            while ((n = is.read(buf)) != -1) {
+                total += n;
+                if (total > cap) { is.close(); return null; }
+                bo.write(buf, 0, n);
+            }
+            is.close();
+            return bo.toByteArray();
+        } catch (Exception e) { return null; }
+    }
+
+    private Uri firstImageUnder(long cap) {
+        for (Uri u : attachments) {
+            String t = getContentResolver().getType(u);
+            if (t != null && t.startsWith("image/") && normalizeImageMime(t) != null) {
+                long sz = sizeOf(u);
+                if (sz < 0 || sz <= cap) return u;
+            }
+        }
+        return null;
+    }
+
+    private boolean hasVideoAttachment() {
+        for (Uri u : attachments) {
+            String t = getContentResolver().getType(u);
+            if (t != null && t.startsWith("video/")) return true;
+        }
+        return false;
+    }
+
+    private long sizeOf(Uri u) {
+        try {
+            Cursor cs = getContentResolver().query(u, null, null, null, null);
+            if (cs != null) {
+                try {
+                    int si = cs.getColumnIndex(OpenableColumns.SIZE);
+                    if (cs.moveToFirst() && si >= 0 && !cs.isNull(si)) return cs.getLong(si);
+                } finally { cs.close(); }
+            }
+        } catch (Exception ignored) { }
+        return -1;
+    }
+
+    /** Server accepts only png/jpeg/webp. Returns the canonical MIME or null to skip. */
+    private static String normalizeImageMime(String t) {
+        if (t == null) return null;
+        if (t.equals("image/png")) return "image/png";
+        if (t.equals("image/jpeg") || t.equals("image/jpg")) return "image/jpeg";
+        if (t.equals("image/webp")) return "image/webp";
+        return null;
     }
 
     private String mimeFor(List<Uri> us) {

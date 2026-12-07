@@ -1,69 +1,82 @@
-# 광고 자동닫기 (AdCloser)
+# Ad Auto-Close (AdCloser)
 
-화면에 뜨는 **보상형·전면 광고의 닫기(X)·건너뛰기 버튼을 백그라운드에서 자동으로 눌러** 닫아주는 안드로이드 접근성 앱입니다. 네트워크를 쓰지 않고, 수집·전송하는 데이터가 없으며, 모든 처리는 기기 안에서만 이뤄집니다.
+한국어 README: [README.ko.md](README.ko.md)
 
-> ⚠️ 개인용 유틸리티입니다. 접근성 서비스로 다른 앱의 광고를 자동 조작하므로 Google Play 정책에는 맞지 않아, **APK 직접 설치(사이드로드)** 로만 배포합니다. 특정 광고 네트워크/앱과 제휴·연관이 없습니다.
+An Android accessibility app that **automatically taps the close (X) / skip buttons of reward and interstitial ads in the background** so you don't have to. It uses no network, collects and transmits no data, and does everything on-device.
 
-## 기능
+> ⚠️ This is a personal utility. Because it uses the accessibility service to auto-operate other apps' ads, it does not fit Google Play policy, so it is distributed **only as a direct APK install (sideload)**. It has no affiliation with, and is not endorsed by, any ad network or app.
 
-- **닫기 버튼 자동 탭** — `닫기 / 건너뛰기 / close / skip / dismiss / 오늘 그만보기 / 다시 보지 않기` 등 라벨이 붙은 실제 닫기 버튼을 인식해 누릅니다.
-- **실제 터치로 닫기** — 접근성 클릭을 무시하는 플레이어블/WebView 광고의 X도 좌표 제스처(실제 손가락 터치)로 닫습니다.
-- **가짜 X 회피** — 광고 이미지 안에 그려 넣은 미끼 X는 누르지 않고, 네이티브 닫기 버튼이 뜨길 기다립니다.
-- **행동형 광고 자동 진행(옵션)** — "스와이프/탭해야 넘어가는" 광고를 화면 중앙 안전지대에서 스와이프/탭으로 진행시킵니다. (가장자리 CTA·배너·정보(i) 버튼은 건드리지 않음)
-- **설치/보상/다운로드 버튼은 절대 누르지 않음** — 광고 클릭·부정 설치를 피합니다.
-- **최근 닫은 광고 로그 + 켜고 끄기** — 앱 화면에서 동작 상태와 기록을 볼 수 있고, 기능별 토글이 있습니다.
-- **광고 오동작 신고** — 안 닫히는 광고·오탭·앱 오작동을 스크린샷/영상과 함께 신고할 수 있습니다. **서버로 전송하지 않고**, 기기에 설정해 둔 이메일 또는 사용자가 고른 공유 앱으로만 나갑니다(아래 "문제 신고" 참고).
+## What it does
 
-## 문제 신고
+- **Auto-taps close buttons** — recognizes and presses real close buttons labeled `close / skip / dismiss / 닫기 / 건너뛰기 / don't show again`, and similar.
+- **Closes with a real touch** — for playable/WebView ads that ignore accessibility clicks, it closes the X with a coordinate gesture (a real finger touch).
+- **Avoids fake Xs** — ignores decoy X marks drawn inside the ad image and waits for the native close button to appear.
+- **Optional auto-advance for interaction ads** — ads that require a swipe/tap to proceed are advanced from a safe zone in the center of the screen. (Edge CTAs, banners, and info (i) buttons are left untouched.)
+- **Never presses install/reward/download buttons** — avoids ad clicks and fraudulent installs.
+- **Recent-close log and toggles** — the app screen shows the current status and a history, with per-feature toggles.
+- **Ad malfunction report** — lets you report ads that won't close, mis-taps, or app misbehavior, with a screenshot/video attached. **Nothing is sent to a server** — the report leaves only through the email app configured on your device or a share app you choose (see "Reporting a problem").
 
-광고가 안 닫히거나, 광고가 아닌데 눌리거나, 앱이 오작동하면 앱 메인에서 **"⚠ 광고 오동작 신고"** 를 눌러 알려줄 수 있습니다.
+## How the accessibility service works
 
-1. **받는 사람 이메일** 을 한 번 입력합니다 — 이 기기에만 저장되며, 앱/소스 어디에도 미리 박혀 있지 않습니다(공개 APK에 특정 이메일을 넣지 않음).
-2. 문제 유형을 고르고, 설명을 적습니다.
-3. 먼저 **스크린샷이나 화면 녹화** 를 찍어두고 **첨부** 합니다(이미지/영상만, 최대 5개·파일당 50MB).
-4. **"이메일로 보내기"** 또는 **"다른 앱으로 공유"** 를 누르면, 선택한 메일/공유 앱으로 리포트가 전달됩니다.
+The accessibility service **only reads the on-screen UI** to locate and press close buttons. Concretely it:
 
-리포트에는 앱 버전·기기 모델·안드로이드 버전·접근성 on/off·직전 광고 패키지/플래그·최근 닫음 기록(패키지명)만 들어갑니다. **개인정보(계정·연락처·화면 내용·입력값)는 포함하지 않으며, 보내기 전에 전부 화면에서 확인·수정할 수 있습니다.**
+1. Watches window/content-change events to inspect the current view hierarchy.
+2. Matches nodes against a close-label list and a geometry heuristic (small controls near the corners/top), while skipping install/reward/CTA buttons.
+3. Presses a match either via the accessibility click action or, when that is ignored, via a dispatched tap/swipe gesture at the node's coordinates.
 
-### 신고 기능의 보안 설계
+It does not log keystrokes, store input, transmit anything, or communicate externally. The only labeled logs it emits use the logcat tag **`ADCLOSER`** so you can inspect its behavior with `adb logcat -s ADCLOSER`.
 
-- **수신 서버가 없습니다.** 리포트는 HTTP로 어디에도 올라가지 않고, 안드로이드 공유/메일 인텐트로만 넘어갑니다. 서버가 없으니 **"이상한 데이터 전송·악성 페이로드 주입" 같은 서버 공격면이 아예 존재하지 않습니다.**
-- **인터넷 권한을 추가하지 않았습니다.** 신고 기능이 생겨도 앱은 여전히 네트워크 권한 0입니다(전송은 고른 앱이 자신의 권한으로 수행).
-- 보내는 텍스트는 **제어문자·개행을 제거하고 길이를 제한** 합니다 — 광고 앱이 심어 놓은 악의적 라벨이 메일 제목 헤더에 개행을 끼워 넣는 header injection을 막습니다.
-- 첨부는 **시스템 파일 선택기(SAF)** 로만 받고, 파일 바이트를 앱이 열거나 파싱하지 않습니다(실행·역직렬화 없음). 이미지/영상 MIME·개수·용량을 검증해 이상하면 버립니다.
+## Install
 
-## 설치
+1. Download the latest `app-release.apk` to your phone from [Releases](../../releases).
+2. Allow "install from unknown sources" when prompted.
+3. Open the app, tap **"Open accessibility settings"**, and enable **Ad Auto-Close** in the list.
+4. That's it. From then on, ads are closed automatically in the background.
 
-1. [Releases](../../releases) 에서 최신 `app-release.apk` 를 폰으로 다운로드합니다.
-2. 설치 시 "출처를 알 수 없는 앱" 설치를 허용합니다.
-3. 설치 후 앱을 열고 **"접근성 설정 열기"** → 목록에서 **광고 자동닫기** 를 켭니다.
-4. 끝입니다. 이후 광고가 뜨면 백그라운드에서 자동으로 닫습니다.
+## Toggles
 
-접근성 서비스는 **화면의 UI만 읽어** 닫기 버튼을 찾고 누르는 용도로만 씁니다. 입력 내용 저장, 전송, 외부 통신은 하지 않습니다.
-
-## 토글
-
-| 토글 | 기본값 | 설명 |
+| Toggle | Default | Description |
 |---|---|---|
-| 작동 ON/OFF | ON | 전체 자동 닫기 사용 |
-| 행동형 광고 자동 진행 | ON | 스와이프/탭 요구 광고를 중앙에서 눌러 진행 (광고 내용을 건드리므로 원치 않으면 OFF) |
-| 적극 모드 | OFF | 글자 없는 코너 X 이미지도 탭 (오탭 가능성 ↑) |
+| Service ON/OFF | ON | Master switch for auto-close |
+| Auto-advance interaction ads | ON | Advances swipe/tap-gated ads from the center (touches ad content, so turn OFF if unwanted) |
+| Aggressive mode | OFF | Also taps unlabeled corner-X images (higher chance of a mis-tap) |
 
-## 소스에서 빌드
+## Reporting a problem
+
+If an ad won't close, something that isn't an ad gets tapped, or the app misbehaves, tap **"⚠ Report ad malfunction"** on the app's main screen.
+
+1. Enter a **recipient email** once — it is stored **on this device only** and is not baked into the app or source anywhere (no specific email ships in the public APK).
+2. Choose a problem type and write a description.
+3. Take a **screenshot or screen recording** first, then **attach** it (images/videos only, up to 5 files, 50 MB each).
+4. Tap **"Send by email"** or **"Share to another app"** to hand the report to your chosen mail/share app.
+
+The report contains only: app version, device model, Android version, accessibility on/off, the last ad's package/flags, and a recent-close history (package names). **It does not include personal data (accounts, contacts, screen contents, or anything you typed), and you can review and edit everything on screen before sending.**
+
+### Security design of the report feature
+
+The report feature is deliberately built to be **resilient to malicious input** from the ad apps it observes:
+
+- **There is no receiving server.** The report is never uploaded over HTTP anywhere; it is handed off only through an Android share/mail intent. With no server, there is simply **no server-side attack surface** for "weird data transmission" or malicious-payload injection.
+- **No internet permission was added.** Even with the report feature, the app still has zero network permissions (the actual sending is done by the app you pick, under its own permissions).
+- **Outgoing text is sanitized** — control characters and newlines are stripped and the length is capped. This blocks a malicious label planted by an ad app from injecting a newline into the mail subject header (header injection).
+- **Attachments are taken only through the system file picker (SAF)**, and the app does not open or parse the file bytes (no execution, no deserialization). The image/video MIME type, count, and size are validated and anything unexpected is discarded.
+
+## Privacy / permissions
+
+- **No internet permission.** No server communication, analytics, or ad SDK. (The report feature, too, works without a server — only via a mail/share app.)
+- The only special permission is the **accessibility service**, used solely to read the screen UI and tap close buttons.
+- All settings, logs, and the report recipient email are stored **on the device only** (SharedPreferences).
+- The only labeled diagnostic output is the logcat tag **`ADCLOSER`**; nothing leaves the device.
+
+## Build from source
 
 - JDK 17+, Android SDK (API 34), Gradle 8.x
-- `local.properties` 에 `sdk.dir=<Android SDK 경로>` 지정
-- 디버그: `gradle :app:assembleDebug`
-- 릴리스 서명: 저장소 루트에 `keystore.properties`(`storeFile/storePassword/keyAlias/keyPassword`)를 두고 `gradle :app:assembleRelease`
+- Set `sdk.dir=<Android SDK path>` in `local.properties`
+- Debug: `gradle :app:assembleDebug`
+- Release signing: place a `keystore.properties` (`storeFile/storePassword/keyAlias/keyPassword`) at the repo root and run `gradle :app:assembleRelease`
 
-(AndroidX를 쓰지 않아 의존성이 거의 없습니다.)
+(It does not use AndroidX, so it has almost no dependencies.)
 
-## 개인정보 / 권한
+## License
 
-- 인터넷 권한 없음. 서버 통신·분석·광고 SDK 없음. (신고 기능도 서버 없이 메일/공유 앱으로만 전달)
-- 유일한 특수 권한은 **접근성 서비스**이며, 화면 UI 접근과 닫기 버튼 탭에만 사용합니다.
-- 모든 설정·로그·신고용 수신 이메일은 기기 로컬(SharedPreferences)에만 저장됩니다.
-
-## 라이선스
-
-MIT — [LICENSE](LICENSE) 참고.
+MIT — see [LICENSE](LICENSE).

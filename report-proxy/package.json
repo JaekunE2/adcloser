@@ -1,0 +1,9 @@
+{
+  "name": "adcloser-report-proxy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Stateless proxy: receives an adcloser bug report, files a GitHub issue, keeps nothing.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "license": "MIT"
+}

@@ -1,6 +1,83 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">광고 자동닫기</string>
-    <string name="service_label">광고 자동닫기 서비스</string>
-    <string name="service_desc">화면에 뜨는 광고의 닫기(X)·건너뛰기 버튼을 인식해 자동으로 눌러 닫아줍니다. 화면 내용을 읽어 버튼을 찾고, 그 버튼만 탭합니다.</string>
+    <!-- Default (English). Korean lives in values-ko/strings.xml and is used on Korean devices. -->
+    <string name="app_name">Ad Auto-Close</string>
+    <string name="service_label">Ad Auto-Close service</string>
+    <string name="service_desc">Finds and taps the close (X) / skip buttons on ads shown on screen, closing them automatically. It reads on-screen UI to locate those buttons and taps only them.</string>
+
+    <!-- Main screen -->
+    <string name="intro">Automatically taps the close (X) / skip buttons of ads in the background so they go away.</string>
+    <string name="status_on">● Accessibility service: ON</string>
+    <string name="status_off">○ Accessibility service: OFF — turn it on with the button below</string>
+    <string name="open_accessibility">Open accessibility settings (turn the service on)</string>
+    <string name="sw_enabled">  Active (ad auto-close ON/OFF)</string>
+    <string name="sw_progress">  Auto-advance interactive ads: tap the centre to move swipe/tap ads along</string>
+    <string name="sw_visit">  Auto-tap the \"Visit Google Play\" button on a stuck reward ad (never the Install button)</string>
+    <string name="sw_aggressive">  Aggressive mode: also tap unlabeled corner-X images (higher chance of a mis-tap)</string>
+    <string name="report_button">⚠  Report an ad problem (not closing · mis-tap, etc.)</string>
+    <string name="count_label">Ads closed so far: %1$d</string>
+    <string name="recent_title">Recently closed ads</string>
+    <string name="log_empty">(none yet)</string>
+    <string name="clear_log">Clear history</string>
+
+    <!-- Report screen -->
+    <string name="report_title">Report an ad problem</string>
+    <string name="report_sub">Tell us about ads that don\'t close, screens tapped by mistake, or app malfunctions. Your report is sent securely to the developer; nothing is stored on our side and no personal data is included.</string>
+    <string name="lbl_type">Problem type</string>
+    <string name="type_notclose">Ad won\'t close</string>
+    <string name="type_falsetap">Taps a non-ad</string>
+    <string name="type_malfunction">App freezes/malfunctions</string>
+    <string name="type_other">Other</string>
+    <string name="lbl_desc">Details</string>
+    <string name="hint_desc">Which app and which ad, and how it behaved.</string>
+    <string name="lbl_attach">Screenshot · video</string>
+    <string name="attach_hint">Take a screenshot or screen recording first, then attach it. Up to %1$d, 50 MB each.</string>
+    <string name="btn_attach">＋ Attach screenshot / video</string>
+    <string name="lbl_diag">Diagnostics sent with the report</string>
+    <string name="diag_hint">No personal data is included. Review it before sending.</string>
+    <string name="btn_report_github">Report on GitHub (recommended)</string>
+    <string name="btn_share">Send via email / other app</string>
+    <string name="report_footer">Reports are sent over HTTPS to a relay that creates a GitHub issue and keeps nothing afterward. The app holds no secret keys. For a video, use \"Share with another app\".</string>
+    <string name="github_note">Attach your screenshot/video by dragging it into the GitHub issue (the text below is filled in for you).</string>
+
+    <!-- Diagnostics labels -->
+    <string name="diag_type">Type</string>
+    <string name="diag_appver">App version</string>
+    <string name="diag_device">Device</string>
+    <string name="diag_android">Android</string>
+    <string name="diag_service">Accessibility service</string>
+    <string name="diag_on">ON</string>
+    <string name="diag_off">OFF</string>
+    <string name="diag_count">Ads closed so far</string>
+    <string name="diag_lastad">Last ad</string>
+    <string name="diag_recent">Recent log</string>
+    <string name="attach_remove">Remove</string>
+    <string name="attach_default_name">attachment</string>
+
+    <!-- Toasts -->
+    <string name="toast_open_fail">Couldn\'t open the picker.</string>
+    <string name="toast_max">At most %1$d attachments.</string>
+    <string name="toast_image_only">Only images/videos can be attached.</string>
+    <string name="toast_too_big">Files larger than 50 MB can\'t be attached.</string>
+    <string name="toast_no_app">Couldn\'t find an app to send with.</string>
+    <string name="chooser_share">Share with</string>
+
+    <!-- Added keys -->
+    <string name="lbl_email">Reply contact (optional)</string>
+    <string name="hint_email">you@example.com</string>
+    <string name="hint_email_note">Optional. Added to the report only so the developer can reply. Stored only on this device.</string>
+    <string name="btn_send_email">Send by email</string>
+    <string name="btn_send_share">Share with another app</string>
+    <string name="report_subject">[Ad Auto-Close] Report: %1$s</string>
+    <string name="diag_section">--- Diagnostics ---</string>
+    <string name="chooser_email">Choose an email app</string>
+
+    <!-- Server send (proxy → GitHub issue) -->
+    <string name="btn_send_report">Send report</string>
+    <string name="toast_sending">Sending…</string>
+    <string name="toast_sent">Report received (#%1$d). Thank you!</string>
+    <string name="toast_sent_ok">Report received. Thank you!</string>
+    <string name="toast_send_fail">Couldn\'t send — please use \"Share with another app\".</string>
+    <string name="toast_video_share">Video isn\'t sent automatically — use \"Share with another app\" to include it.</string>
+    <string name="diag_contact">Contact</string>
 </resources>

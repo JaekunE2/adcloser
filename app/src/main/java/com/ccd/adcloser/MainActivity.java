@@ -35,13 +35,13 @@ public class MainActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText("광고 자동닫기");
+        title.setText(getString(R.string.app_name));
         title.setTextSize(22);
         title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
         root.addView(title);
 
         TextView intro = new TextView(this);
-        intro.setText("화면에 뜨는 광고의 닫기(X)·건너뛰기 버튼을 백그라운드에서 자동으로 눌러 닫아줍니다.");
+        intro.setText(getString(R.string.intro));
         intro.setPadding(0, dp(6), 0, dp(12));
         root.addView(intro);
 
@@ -50,13 +50,13 @@ public class MainActivity extends Activity {
         root.addView(status);
 
         Button openAcc = new Button(this);
-        openAcc.setText("접근성 설정 열기 (서비스 켜기)");
+        openAcc.setText(getString(R.string.open_accessibility));
         openAcc.setOnClickListener(v ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         root.addView(openAcc);
 
         Switch enabled = new Switch(this);
-        enabled.setText("  작동 (광고 자동닫기 ON/OFF)");
+        enabled.setText(getString(R.string.sw_enabled));
         enabled.setTextSize(16);
         enabled.setPadding(0, dp(14), 0, dp(6));
         enabled.setChecked(prefs.getBoolean(Prefs.ENABLED, true));
@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
         root.addView(enabled);
 
         Switch progress = new Switch(this);
-        progress.setText("  행동형 광고 자동 진행: 스와이프/탭 요구 광고를 중앙에서 눌러 진행");
+        progress.setText(getString(R.string.sw_progress));
         progress.setTextSize(16);
         progress.setPadding(0, dp(6), 0, dp(6));
         progress.setChecked(prefs.getBoolean(Prefs.PROGRESS, true));
@@ -74,7 +74,7 @@ public class MainActivity extends Activity {
         root.addView(progress);
 
         Switch visit = new Switch(this);
-        visit.setText("  멈춘 리워드 광고의 'Google Play 방문' 버튼 자동 탭 (설치 버튼은 안 누름)");
+        visit.setText(getString(R.string.sw_visit));
         visit.setTextSize(16);
         visit.setPadding(0, dp(6), 0, dp(6));
         visit.setChecked(prefs.getBoolean(Prefs.VISIT, true));
@@ -83,7 +83,7 @@ public class MainActivity extends Activity {
         root.addView(visit);
 
         Switch aggressive = new Switch(this);
-        aggressive.setText("  적극 모드: 글자 없는 코너 X 이미지도 탭 (오탭 가능성 ↑)");
+        aggressive.setText(getString(R.string.sw_aggressive));
         aggressive.setTextSize(16);
         aggressive.setPadding(0, dp(6), 0, dp(6));
         aggressive.setChecked(prefs.getBoolean(Prefs.AGGRESSIVE, false));
@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
         root.addView(aggressive);
 
         Button report = new Button(this);
-        report.setText("⚠  광고 오동작 신고 (안 닫힘 · 오탭 등)");
+        report.setText(getString(R.string.report_button));
         report.setAllCaps(false);
         report.setPadding(0, dp(10), 0, dp(10));
         report.setOnClickListener(v ->
@@ -109,7 +109,7 @@ public class MainActivity extends Activity {
         root.addView(countView);
 
         TextView logTitle = new TextView(this);
-        logTitle.setText("최근 닫은 광고");
+        logTitle.setText(getString(R.string.recent_title));
         logTitle.setPadding(0, dp(6), 0, dp(4));
         root.addView(logTitle);
 
@@ -127,7 +127,7 @@ public class MainActivity extends Activity {
         root.addView(sv);
 
         Button clear = new Button(this);
-        clear.setText("기록 지우기");
+        clear.setText(getString(R.string.clear_log));
         clear.setOnClickListener(v -> {
             prefs.edit().putString(Prefs.LOG, "").putInt(Prefs.COUNT, 0).apply();
             refresh();
@@ -147,11 +147,11 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         boolean on = isServiceEnabled();
-        status.setText(on ? "● 접근성 서비스: 켜짐" : "○ 접근성 서비스: 꺼짐 — 아래 버튼으로 켜주세요");
+        status.setText(on ? getString(R.string.status_on) : getString(R.string.status_off));
         status.setTextColor(on ? 0xFF1B8A3A : 0xFFC0392B);
-        countView.setText("지금까지 닫은 광고: " + prefs.getInt(Prefs.COUNT, 0) + "개");
+        countView.setText(getString(R.string.count_label, prefs.getInt(Prefs.COUNT, 0)));
         String log = prefs.getString(Prefs.LOG, "");
-        logView.setText(TextUtils.isEmpty(log) ? "(아직 없음)" : log);
+        logView.setText(TextUtils.isEmpty(log) ? getString(R.string.log_empty) : log);
     }
 
     private boolean isServiceEnabled() {
