@@ -15,3 +15,7 @@ keystore/
 .idea/
 *.iml
 .DS_Store
+
+# stray phone screenshots
+/scr2.png
+/scr_now.png
