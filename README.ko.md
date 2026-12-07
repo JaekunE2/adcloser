@@ -59,7 +59,11 @@ English: [README.md](README.md)
 6. **광고 자동닫기** 를 켭니다. 작동하면 홈 화면에 **● 접근성 서비스: 켜짐** 으로 표시됩니다.
 7. 껐던 Play Protect는 다시 켜세요.
 
-폰에서의 4–6단계(시스템 화면은 기기 언어로 표시되며, 아래 주석은 영어로 되어 있습니다):
+폰에서의 2–5단계 — 설치 허용(시스템 화면은 기기 언어로 표시되며, 주석은 영어입니다):
+
+<img src="assets/setup_install.png" width="620" alt="설치 권한 단계" />
+
+폰에서의 4–6단계 — 서비스 켜기:
 
 <img src="assets/setup_accessibility.png" width="760" alt="접근성 설정 단계" />
 

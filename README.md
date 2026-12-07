@@ -59,7 +59,11 @@ The real end-to-end order most people need (confirmed on a current Samsung devic
 6. Turn **Ad Auto-Close** on. The home screen shows **● Accessibility service: ON** when it's working.
 7. Re-enable Play Protect if you turned it off.
 
-Steps 4–6 on the phone (your device's system screens will be in your phone's language; the callouts below are in English):
+Steps 2–5 on the phone — allowing the install (your device's system screens appear in your phone's language; the callouts are in English):
+
+<img src="assets/setup_install.png" width="620" alt="Install permission steps" />
+
+Steps 4–6 on the phone — turning the service on:
 
 <img src="assets/setup_accessibility.png" width="760" alt="Accessibility setup steps" />
 
