@@ -29,8 +29,8 @@ const CFG = {
   tlsKey: process.env.TLS_KEY || '',
   appKey: process.env.APP_KEY || '',             // shared secret the app sends in X-Adcloser-Key
   ghToken: process.env.GITHUB_TOKEN || '',       // fine-grained PAT: issues:write on issueRepo (+ contents:write on mediaRepo)
-  issueRepo: process.env.ISSUE_REPO || 'JaekunE2/adcloser',
-  mediaRepo: process.env.MEDIA_REPO || 'JaekunE2/adcloser-reports', // where screenshots are committed, if any
+  issueRepo: process.env.ISSUE_REPO || 'JaekunE2/adcloser-reports', // PRIVATE tracker: only the maintainer sees reports
+  mediaRepo: process.env.MEDIA_REPO || 'JaekunE2/adcloser-reports', // same private repo; screenshots committed here
   // limits
   maxBody: 11 * 1024 * 1024,                      // ~8 MB image after base64 inflation + text
   maxImageBytes: 8 * 1024 * 1024,
@@ -122,7 +122,8 @@ async function uploadImage(buf, mime, issueNo) {
     message: `report media for #${issueNo}`,
     content: buf.toString('base64'),
   });
-  return `https://raw.githubusercontent.com/${CFG.mediaRepo}/main/${encodeURI(path)}`;
+  // blob URL (not raw): the media repo is private, so inline raw images won't render; the maintainer opens this link while signed in.
+  return `https://github.com/${CFG.mediaRepo}/blob/main/${encodeURI(path)}`;
 }
 
 async function handleReport(payload, ip) {
@@ -146,7 +147,7 @@ async function handleReport(payload, ip) {
       const buf = Buffer.from(String(payload.image.b64 || ''), 'base64');
       if (buf.length && buf.length <= CFG.maxImageBytes && validImage(buf, mime)) {
         const url = await uploadImage(buf, mime, issue.number);
-        await gh('POST', `/repos/${CFG.issueRepo}/issues/${issue.number}/comments`, { body: `Screenshot:\n\n![screenshot](${url})` });
+        await gh('POST', `/repos/${CFG.issueRepo}/issues/${issue.number}/comments`, { body: `📷 Screenshot (private): ${url}` });
       }
     } catch { /* image is best-effort; the text report already landed */ }
   }

@@ -80,4 +80,14 @@
     <string name="toast_send_fail">전송에 실패했어요 — \'다른 앱으로 공유\'를 이용해 주세요.</string>
     <string name="toast_video_share">영상은 자동 전송되지 않습니다 — \'다른 앱으로 공유\'로 첨부해 주세요.</string>
     <string name="diag_contact">회신 연락처</string>
+
+    <!-- Home hero (Touch VPN-style) -->
+    <string name="stat_closed">닫은 광고</string>
+    <string name="settings_title">설정</string>
+    <string name="state_protected">보호 중</string>
+    <string name="state_protected_sub">광고를 자동으로 닫고 있어요</string>
+    <string name="state_paused">일시정지</string>
+    <string name="state_paused_sub">탭하여 보호 재개</string>
+    <string name="state_off">탭하여 켜기</string>
+    <string name="state_off_sub">접근성 서비스를 켜주세요</string>
 </resources>

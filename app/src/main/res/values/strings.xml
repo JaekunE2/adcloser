@@ -80,4 +80,14 @@
     <string name="toast_send_fail">Couldn\'t send — please use \"Share with another app\".</string>
     <string name="toast_video_share">Video isn\'t sent automatically — use \"Share with another app\" to include it.</string>
     <string name="diag_contact">Contact</string>
+
+    <!-- Home hero (Touch VPN-style) -->
+    <string name="stat_closed">Ads closed</string>
+    <string name="settings_title">Settings</string>
+    <string name="state_protected">Protected</string>
+    <string name="state_protected_sub">Ads are closed automatically</string>
+    <string name="state_paused">Paused</string>
+    <string name="state_paused_sub">Tap to resume protection</string>
+    <string name="state_off">Tap to turn on</string>
+    <string name="state_off_sub">Enable the accessibility service</string>
 </resources>

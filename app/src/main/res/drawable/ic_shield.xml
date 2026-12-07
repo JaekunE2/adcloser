@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Plain white shield (no X) for the hero button; tintable. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,24 L82,34 L82,56 C82,72 70,82 54,87 C38,82 26,72 26,56 L26,34 Z" />
+</vector>

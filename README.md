@@ -18,7 +18,7 @@
 |:---:|:---:|:---:|
 | <img src="assets/screen_main.png" width="230"/> | <img src="assets/screen_report.png" width="230"/> | <img src="assets/screen_report_diag.png" width="230"/> |
 
-<sub>Korean UI shown (the app is English by default and switches to Korean on Korean devices). The device model in the diagnostics preview is hidden in this screenshot only.</sub>
+<sub>English UI (the app switches to Korean automatically on Korean devices). The device model in the diagnostics preview is blurred in this screenshot only.</sub>
 
 ## What it does
 
@@ -46,7 +46,8 @@ The real end-to-end order most people need (confirmed on a current Samsung devic
 
 1. **Pause Google Play Protect first**, so the install isn't blocked: **Play Store → your profile → Play Protect → ⚙ → "Scan apps with Play Protect" → OFF.** ([why](#why-play-protect-and-restricted-settings-get-in-the-way))
 2. On your phone, open [**Releases**](../../releases) and download the latest `adcloser-vX.Y.apk`.
-3. Tap the APK and install it. Allow **"install unknown apps"** for your browser/file manager if asked. (If Play Protect still warns, tap **More details → Install anyway**.)
+3. Tap the APK and install it. Allow **"install unknown apps"** for your browser/file manager if asked.
+   - **If you see "Potentially harmful app detected / 잠재적으로 유해한 앱이 감지됨"** (a red/full-screen Play Protect block on recent Android): this is expected for this app — see [why](#why-play-protect-and-restricted-settings-get-in-the-way). Tap **More details / 자세히 보기**, then **"Install without scanning" / "그래도 설치"** (sometimes shown as **Install anyway**). If the dialog only offers *OK* with no install option, go back to step 1 and make sure **Play Protect scanning is turned OFF first** — the newest Play Protect hides the "install anyway" path until scanning is disabled.
 4. Open the app and tap **"Open accessibility settings (turn the service on)"** — it jumps straight to the right page.
 5. If the toggle is **greyed out as a "Restricted setting"** (Android 13+): go to **Settings → Apps → Ad Auto-Close → ⋮ (top-right) → "Allow restricted settings,"** then come back.
 6. Turn **Ad Auto-Close** on. The home screen shows **● Accessibility service: ON** when it's working.
@@ -57,6 +58,8 @@ The real end-to-end order most people need (confirmed on a current Samsung devic
 ### Why Play Protect and "Restricted settings" get in the way
 
 Both are Android's defenses against the exact capability this app needs: a **sideloaded app that drives the screen through the accessibility service** looks identical to how real malware behaves. So Play Protect warns on install, and Android locks the accessibility toggle behind **"Allow restricted settings."** For this app it is a **false positive** — the code is open-source here, it only closes ads on-device, and it sends nothing except a report you tap to send. (This is also why accessibility cannot be force-enabled via adb and must be turned on once by hand.)
+
+**About the "Potentially harmful app detected / 잠재적으로 유해한 앱이 감지됨" screen (recent Android):** On Android 14+ Play Protect no longer shows a mild "unverified developer" notice — it classifies *any* unknown app that requests the **accessibility service** as **potentially harmful** and shows a stern full-screen block, because accessibility is the permission real banking-trojan malware abuses. It is flagging the **capability**, not anything actually malicious in this app. That is why pausing Play Protect scanning **before** installing (step 1) is the reliable path: once scanning is off, the block becomes a simple "install anyway." You can re-enable Play Protect right after (step 7) — it won't uninstall an app that's already installed, it only gates new installs.
 
 > Why accessibility at all: to find an ad's close/X button the app has to read the on-screen UI and tap it. No other Android API can do that across other apps.
 
