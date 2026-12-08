@@ -99,4 +99,6 @@
     <string name="exclude_acted_none">(아직 동작한 앱이 없어요)</string>
     <string name="exclude_add">제외</string>
     <string name="exclude_remove">해제</string>
+    <string name="update_available">새 버전 %s 있음</string>
+    <string name="update_action">업데이트</string>
 </resources>

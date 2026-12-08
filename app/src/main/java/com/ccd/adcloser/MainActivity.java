@@ -9,6 +9,7 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
@@ -94,6 +95,8 @@ public class MainActivity extends Activity {
     private int targetCount = -1;
     private Switch enabledSwitch;
     private boolean syncing = false;   // guard: syncing the ENABLED switch from the hero toggle
+    private LinearLayout updateBanner; // "new version available" bar (hidden until a check finds one)
+    private TextView updateText;
 
     /** Big shield button; the spring press is driven by a StateListAnimator (see installPress). */
     private static class ShieldButton extends FrameLayout {
@@ -155,6 +158,36 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setPadding(dp(4), 0, 0, dp(14));
         root.addView(title);
+
+        // ── Update banner (hidden until a GitHub Releases check finds a newer version) ──
+        updateBanner = new LinearLayout(this);
+        updateBanner.setOrientation(LinearLayout.HORIZONTAL);
+        updateBanner.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable ub = new GradientDrawable();
+        ub.setColor(0xFF0E7A5F);                 // calm green = "something good is available"
+        ub.setCornerRadius(dp(14));
+        updateBanner.setBackground(ub);
+        updateBanner.setForeground(ripple(null, null, 0x33FFFFFF));
+        int ubp = dp(14);
+        updateBanner.setPadding(ubp, dp(12), ubp, dp(12));
+        updateText = new TextView(this);
+        updateText.setTextColor(0xFFFFFFFF);
+        updateText.setTextSize(14);
+        updateText.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams utlp =
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        updateBanner.addView(updateText, utlp);
+        TextView utGo = new TextView(this);
+        utGo.setText(getString(R.string.update_action));
+        utGo.setTextColor(0xFFFFFFFF);
+        utGo.setTextSize(14);
+        utGo.setTypeface(Typeface.DEFAULT_BOLD);
+        updateBanner.addView(utGo);
+        updateBanner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ublp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ublp.bottomMargin = dp(14);
+        root.addView(updateBanner, ublp);
 
         // ── Hero card (blue gradient, big shield button) ────────
         LinearLayout hero = new LinearLayout(this);
@@ -389,6 +422,34 @@ public class MainActivity extends Activity {
         String log = prefs.getString(Prefs.LOG, "");
         logView.setText(TextUtils.isEmpty(log) ? getString(R.string.log_empty) : log);
         buildExcludeCard();
+        checkForUpdate(false);
+    }
+
+    // ── Auto-update (public GitHub Releases; opens the release page in the browser) ──
+
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) { return "0"; }
+    }
+
+    private void checkForUpdate(boolean force) {
+        UpdateChecker.check(this, appVersion(), force, (newVersion, url) -> {
+            if (updateBanner == null) return;
+            updateText.setText(getString(R.string.update_available, newVersion));
+            updateBanner.setOnClickListener(v -> {
+                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception ignored) { }
+            });
+            if (updateBanner.getVisibility() != View.VISIBLE) {
+                updateBanner.setVisibility(View.VISIBLE);
+                updateBanner.setAlpha(0f);
+                updateBanner.animate().alpha(1f).setDuration(260).start();
+            }
+        });
     }
 
     // ── Excluded apps ───────────────────────────────────────────

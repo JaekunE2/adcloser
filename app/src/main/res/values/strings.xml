@@ -99,4 +99,6 @@
     <string name="exclude_acted_none">(nothing acted on yet)</string>
     <string name="exclude_add">Exclude</string>
     <string name="exclude_remove">Remove</string>
+    <string name="update_available">New version %s available</string>
+    <string name="update_action">Update</string>
 </resources>

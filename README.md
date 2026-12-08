@@ -22,9 +22,12 @@
 
 ### See it in action
 
-<img src="assets/adclose_demo.gif" width="240" alt="AdCloser auto-closing a real ad" />
+| Corner ✕ close | Full-screen video ad | Behavioral (spin) ad |
+|:--:|:--:|:--:|
+| <img src="assets/adclose_demo.gif" width="220" alt="AdCloser auto-closing a real ad via its corner X" /> | <img src="assets/demo_video_close.gif" width="220" alt="AdCloser closing a full-screen video ad via its Close button" /> | <img src="assets/demo_behavioral.gif" width="220" alt="AdCloser auto-advancing a behavioral spin-wheel ad" /> |
+| A corner **✕** is tapped to close the ad. | A video ad's labeled **Close** is pressed. | A swipe/tap "spin" ad is **advanced for you**. |
 
-<sub>A real full-screen ad caught in a reward app, auto-closed by the accessibility service. The ad itself is blurred for privacy — **only the close (✕) button it taps is left visible.**</sub>
+<sub>Real ads caught in reward apps, handled by the accessibility service. The ad content is blurred for privacy — only the close button it taps is left visible (the behavioral ad is lightly blurred so the wheel is still recognizable).</sub>
 
 ## What it does
 
@@ -35,6 +38,7 @@
 - **Never presses install / reward / download buttons** — avoids ad clicks and fraudulent installs.
 - **Recent-close log and per-feature toggles** on the home screen.
 - **Ad malfunction report** — report ads that won't close, mis-taps, or app misbehavior, with a screenshot attached. The report is sent securely to the developer; see [Reporting a problem](#reporting-a-problem).
+- **Update check** — checks the public GitHub Releases for a newer version and shows a one-tap banner that opens the release page. No token, no personal data — only the device IP reaches GitHub, same as opening the page in a browser.
 
 ## How the accessibility service works
 
@@ -62,6 +66,10 @@ The real end-to-end order most people need (confirmed on a current Samsung devic
 Steps 2–5 on the phone — allowing the install (your device's system screens appear in your phone's language; the callouts are in English):
 
 <img src="assets/setup_install.png" width="620" alt="Install permission steps" />
+
+**If Play Protect full-screen-blocks it ("Potentially harmful app detected / 잠재적으로 유해한 앱")** — this is expected (an accessibility auto-tapper installed outside the Play Store), and the app is safe (open source, no internet except the opt-in report). Open it anyway:
+
+<img src="assets/setup_playprotect.png" width="760" alt="Play Protect block: open anyway and allow restricted settings" />
 
 Steps 4–6 on the phone — turning the service on:
 

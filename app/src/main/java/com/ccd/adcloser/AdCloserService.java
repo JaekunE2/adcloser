@@ -107,6 +107,16 @@ public class AdCloserService extends AccessibilityService {
     private Rect visitRect;             // its bounds (for the stuck-reward exception)
     private boolean allowBareCorner;    // this pass is a known reward ad → an unlabeled corner X may be the close
 
+    // Report #5 fix (cashcharge TEMU 룰렛 false close): inside a reward host (isAdHost) the user often OPENS an ad
+    // on purpose to earn points (a TEMU 룰렛/영상, a watch-to-earn offer). Its corner X appears immediately, and
+    // closing it at once robs the user of the reward — the same class of problem as the 모니모 case. So an UNLABELED
+    // end-card X on a reward-host surface is tapped only after the same X has persisted this long; a leftover /
+    // abandoned end-card outlasts the window and still closes. Recognised fullscreen-ad activities (Moloco/AppLovin
+    // …) and labeled WORD closes (닫기/건너뛰기) are NOT gated — only the bare 엔드카드 X on a reward host.
+    private static final long ENDCARD_DWELL_MS = 12000;
+    private int endcardCx = -99999, endcardCy = -99999;
+    private long endcardFirstAt = 0L;
+
     // "stuck reward ad → tap the Google Play visit button" exception
     private static final long VISIT_DELAY_MS = 12000;   // only after the ad has been stuck this long
     private String adSessionPkg = "";
@@ -280,6 +290,7 @@ public class AdCloserService extends AccessibilityService {
         }
         Candidate best = pick(found);
         if (best == null) {
+            endcardCx = -99999; endcardFirstAt = 0L;   // no end-card on screen → reset its dwell timer
             // No close button yet. If this is an action-required ad stuck on a "do something" screen,
             // nudge it (safe centre gesture) so the real close/CTA appears, then our normal pass handles it.
             maybeNudge(pkg, sw, sh);
@@ -288,6 +299,19 @@ public class AdCloserService extends AccessibilityService {
             return;
         }
         nudgeCount = 0;   // a close is on screen → stop nudging this ad
+
+        // Report #5 end-card dwell gate (reward hosts only). Give the user time to engage with an ad they opened
+        // on purpose before closing its bare corner X; a leftover end-card outlasts the window and still closes.
+        boolean isEndcard = best.why != null && best.why.startsWith("엔드카드");
+        if (!isEndcard) {
+            endcardCx = -99999; endcardFirstAt = 0L;   // current close isn't an end-card → reset the timer
+        } else if (isAdHost(pkg) && !isAdActivity(lastWinClass)) {
+            int ex = best.rect.centerX(), ey = best.rect.centerY();
+            long tn = SystemClock.uptimeMillis();
+            boolean sameX = Math.abs(ex - endcardCx) < 80 && Math.abs(ey - endcardCy) < 80;
+            if (!sameX) { endcardCx = ex; endcardCy = ey; endcardFirstAt = tn; }   // new end-card → start its dwell
+            if (tn - endcardFirstAt < ENDCARD_DWELL_MS) return;   // still inside the user's engage window → wait
+        }
 
         long now = SystemClock.uptimeMillis();
         int cx = best.rect.centerX(), cy = best.rect.centerY();
