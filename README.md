@@ -22,12 +22,12 @@
 
 ### See it in action
 
-| Corner ✕ close | Full-screen video ad | Behavioral (spin) ad |
-|:--:|:--:|:--:|
-| <img src="assets/adclose_demo.gif" width="220" alt="AdCloser auto-closing a real ad via its corner X" /> | <img src="assets/demo_video_close.gif" width="220" alt="AdCloser closing a full-screen video ad via its Close button" /> | <img src="assets/demo_behavioral.gif" width="220" alt="AdCloser auto-advancing a behavioral spin-wheel ad" /> |
-| A corner **✕** is tapped to close the ad. | A video ad's labeled **Close** is pressed. | A swipe/tap "spin" ad is **advanced for you**. |
+| Corner ✕ close | Full-screen video ad |
+|:--:|:--:|
+| <img src="assets/adclose_demo.gif" width="230" alt="AdCloser auto-closing a real ad via its corner X" /> | <img src="assets/demo_video_close.gif" width="230" alt="AdCloser closing a full-screen video ad via its Close button" /> |
+| A corner **✕** is tapped to close the ad. | A video ad's labeled **Close** is pressed. |
 
-<sub>Real ads caught in reward apps, handled by the accessibility service. The ad content is blurred for privacy — only the close button it taps is left visible (the behavioral ad is lightly blurred so the wheel is still recognizable).</sub>
+<sub>Real full-screen ads caught in reward apps, auto-closed by the accessibility service once the ad has finished. The ad content is blurred for privacy — only the close button it taps is left visible.</sub>
 
 ## What it does
 
